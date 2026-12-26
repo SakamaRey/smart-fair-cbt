@@ -10,7 +10,7 @@ export default defineConfig({
   webServer: {
     command: 'pnpm --filter api exec tsx test/e2e-reset.ts && pnpm build && pnpm --filter api start',
     url: 'http://localhost:3100/api/health',
-    env: { DATABASE_URL: db, TEST_DATABASE_URL: db, TEACHER_SIGNUP_CODE: 'KODE-E2E', PORT: '3100' },
+    env: { DATABASE_URL: db, TEST_DATABASE_URL: db, TEACHER_SIGNUP_CODE: 'KODE-SEKOLAH-E2E', PORT: '3100' },
     timeout: 120_000,
   },
 });

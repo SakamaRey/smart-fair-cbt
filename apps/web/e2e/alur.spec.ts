@@ -27,7 +27,7 @@ test('guru daftar, membuat kelas, mengimpor siswa', async ({ page }) => {
   await page.getByLabel('Email').fill('sari@smpn1.sch.id');
   await page.getByLabel(/^Kata Sandi/).fill('sandiguru1');
   await page.getByLabel('Konfirmasi').fill('sandiguru1');
-  await page.getByLabel('Kode Sekolah').fill('KODE-E2E');
+  await page.getByLabel('Kode Sekolah').fill('KODE-SEKOLAH-E2E');
   await page.getByRole('button', { name: 'Buat Akun Guru' }).click();
 
   await page.getByLabel('Nama kelas baru').fill('8A');
