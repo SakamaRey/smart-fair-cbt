@@ -77,3 +77,10 @@ test('salah lima kali mengunci akun', async ({ page }) => {
   for (let i = 0; i < 5; i++) await siswa(page, 'salah', '777');
   await expect(page.getByRole('alert')).toContainText('dikunci');
 });
+
+test('sel NIS berformat angka ditolak, bukan disimpan tanpa angka nol', async ({ page }) => {
+  await guru(page);
+  await page.locator('input[type=file]').setInputFiles('e2e/nis-angka.xlsx');
+  await expect(page.getByText('Baris 2: NIS harus berformat Teks')).toBeVisible();
+  await expect(page.getByRole('cell', { name: '12345', exact: true })).toHaveCount(0);
+});

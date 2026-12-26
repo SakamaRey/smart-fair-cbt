@@ -20,9 +20,9 @@ pnpm start                    # buka http://localhost:3000
 Mode pengembangan: `pnpm dev`, lalu buka http://localhost:5173.
 
 ## Akun
-- **Guru:** buka "Guru" > "Daftar". Perlu kode sekolah (`TEACHER_SIGNUP_CODE`).
+- **Guru:** buka "Guru" > "Daftar". Perlu kode sekolah (`TEACHER_SIGNUP_CODE`, minimal 12 karakter). Setelah 10 kali gagal dari satu alamat IP, harus menunggu 5 menit.
 - **Siswa:** dibuat guru di "Kelas & Siswa". Sandi pertama sama dengan NIS.
-- **Excel siswa (.xlsx):** baris pertama berisi `NIS`, `Nama`, `Kelas`. Format kolom NIS sebagai Teks agar angka 0 di depan tidak hilang.
+- **Excel siswa (.xlsx):** baris pertama berisi `NIS`, `Nama`, `Kelas`. Kolom NIS harus berformat Teks (sel angka ditolak, supaya angka 0 di depan tidak hilang). Pakai template di halaman Kelas & Siswa.
 - **Akun terkunci:** terbuka sendiri setelah 5 menit, atau lewat "Reset Sesi".
 
 ## Tes

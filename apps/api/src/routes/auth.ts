@@ -5,6 +5,7 @@ import { hashPassword, verifyPassword } from '../auth/password.ts';
 import { createSession, deleteSession, deleteSessions } from '../auth/session.ts';
 import type { Db } from '../db/client.ts';
 import { authSessions, classes, students, teachers } from '../db/schema.ts';
+import { throttle } from '../throttle.ts';
 import { body, fail, requireStudent, setSessionCookie, signedIn, str, type Config, type Env } from '../http.ts';
 
 const LOCK_AFTER = 5;
@@ -15,7 +16,9 @@ export function authRoutes(db: Db, config: Config) {
   const app = new Hono<Env>();
   const ua = (v: string | undefined) => (v ?? '').slice(0, 300);
 
-  app.post('/teacher/register', async (c) => {
+  const limit = throttle();
+
+  app.post('/teacher/register', limit, async (c) => {
     const b = await body(c);
     if (!config.signupCode || b.signupCode !== config.signupCode) fail(403, 'Kode sekolah salah.');
     const name = str(b.name, 'Nama');
@@ -29,7 +32,7 @@ export function authRoutes(db: Db, config: Config) {
     return c.json({ name }, 201);
   });
 
-  app.post('/teacher/login', async (c) => {
+  app.post('/teacher/login', limit, async (c) => {
     const b = await body(c);
     const email = str(b.email, 'Email', 3, 200).toLowerCase();
     const password = str(b.password, 'Kata sandi');

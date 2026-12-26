@@ -90,7 +90,7 @@ export function teacherRoutes(db: Db) {
       const row = i + 2; // baris 1 di Excel adalah judul kolom
       const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
       const nis = text(raw?.nis), name = text(raw?.name), className = text(raw?.className);
-      const reason = !NIS.test(nis) ? 'NIS harus berupa teks angka.'
+      const reason = !NIS.test(nis) ? 'NIS harus berformat Teks di Excel dan hanya berisi angka.'
         : !name || name.length > 100 ? 'Nama kosong atau terlalu panjang.'
         : !className || className.length > 20 ? 'Kelas kosong atau terlalu panjang.'
         : seen.has(nis) ? 'NIS ganda atau sudah terdaftar.' : null;

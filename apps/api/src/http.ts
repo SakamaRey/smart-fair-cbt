@@ -9,7 +9,7 @@ import { students } from './db/schema.ts';
 export type Env = { Variables: { session: Session } };
 export type Config = { signupCode: string; cookieSecure?: boolean };
 
-export function fail(status: 400 | 401 | 403 | 404 | 409 | 423, message: string): never {
+export function fail(status: 400 | 401 | 403 | 404 | 409 | 423 | 429, message: string): never {
   throw new HTTPException(status, { message });
 }
 

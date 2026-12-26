@@ -70,7 +70,7 @@
       const col = (title: string) => header.findIndex((h) => String(h).trim().toLowerCase() === title);
       const [nis, name, className] = ['nis', 'nama', 'kelas'].map(col);
       if (nis < 0 || name < 0 || className < 0) throw new Error('Baris pertama harus berisi judul kolom: NIS, Nama, Kelas.');
-      const rows = data.map((r) => ({ nis: String(r[nis] ?? ''), name: String(r[name] ?? ''), className: String(r[className] ?? '') }));
+      const rows = data.map((r) => ({ nis: r[nis] ?? '', /* sengaja mentah: sel angka ditolak server */ name: String(r[name] ?? ''), className: String(r[className] ?? '') }));
       const res = await api('POST', '/teacher/students/import', { rows });
       notice = `${res.imported} siswa diimpor, ${res.errors.length} baris ditolak.`;
       importErrors = res.errors;
@@ -93,7 +93,7 @@
     <input type="file" accept=".xlsx" class="sr-only" onchange={importExcel} disabled={busy} /></label>
   <button class="btn-primary" onclick={() => edit()} disabled={!classes.length}>+ Tambah Siswa</button>
 </div>
-<p class="mb-4 text-xs text-slate-500">Excel berkolom NIS, Nama, Kelas. Jika NIS diawali angka 0, format kolom NIS sebagai Teks.</p>
+<p class="mb-4 text-xs text-slate-500">Excel berkolom NIS, Nama, Kelas. Kolom NIS harus berformat Teks. <a class="font-semibold text-primary underline" href="/template-siswa.xlsx" download>Unduh template</a></p>
 
 {#if error}<p class="alert mb-3" role="alert">{error}</p>{/if}
 {#if notice}<p class="mb-3 rounded-[10px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800" role="status">{notice}</p>{/if}
