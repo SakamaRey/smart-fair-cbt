@@ -1,10 +1,12 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { api } from '#lib/api.ts';
 
   let { children } = $props();
   let name = $state('');
+  const pages: Record<string, string> = { 'Bank Soal': '/guru/bank-soal', 'Kelas & Siswa': '/guru/kelas' };
   const menu = ['Dashboard', 'Bank Soal', 'Sesi Ujian', 'Kelas & Siswa', 'Laporan', 'Pengaturan'];
 
   onMount(async () => {
@@ -25,8 +27,8 @@
       <p class="mb-4 font-bold text-primary">Smart &amp; Fair CBT</p>
       <nav class="flex flex-wrap gap-1 text-sm md:flex-col">
         {#each menu as item}
-          {#if item === 'Kelas & Siswa'}
-            <a class="rounded-lg bg-blue-50 px-3 py-2 font-semibold text-primary" href="/guru/kelas">{item}</a>
+          {#if pages[item]}
+            <a href={pages[item]} class="rounded-lg px-3 py-2 {page.url.pathname === pages[item] ? 'bg-blue-50 font-semibold text-primary' : 'hover:bg-slate-50'}">{item}</a>
           {:else}
             <span class="px-3 py-2 text-slate-400" title="Segera hadir">{item}</span>
           {/if}
