@@ -87,3 +87,21 @@ test('impor: Kelompok sama menjadi versi serupa; impor ulang tidak menggandakan'
 test('impor lebih dari 500 baris ditolak', async () => {
   expect((await imp(Array(501).fill(row))).status).toBe(400);
 });
+
+test('impor: sel berformat tanggal ditolak', async () => {
+  const res = await imp([{ ...row, a: '2026-01-02T00:00:00.000Z' }]);
+  expect(res.data.valid).toBe(0);
+  expect(res.data.errors[0].reason).toContain('tanggal');
+});
+
+test('impor ulang setelah memperbaiki baris: tetap satu kelompok', async () => {
+  const rows = [{ ...row, group: '1' }, { ...row, text: 'Soal B', group: '1', answer: '' }];
+  await imp(rows);
+  await imp([rows[0], { ...rows[1], answer: 'A' }]);
+  expect(new Set((await list()).map((q: any) => q.groupId)).size).toBe(1);
+});
+
+test('impor: nomor baris mengikuti baris asli di Excel', async () => {
+  const res = await imp([{ ...row, line: 2 }, { ...row, text: 'X', answer: '', line: 4 }], true);
+  expect(res.data.errors[0].row).toBe(4);
+});

@@ -1,5 +1,5 @@
 <script lang="ts">
-  type Row = Record<'topic' | 'level' | 'text' | 'a' | 'b' | 'c' | 'd' | 'answer' | 'group', unknown>;
+  type Row = Record<'topic' | 'level' | 'text' | 'a' | 'b' | 'c' | 'd' | 'answer' | 'group', unknown> & { line: number };
   let { fileName, rows, result, busy, onconfirm, onclose }: {
     fileName: string; rows: Row[]; result: { valid: number; errors: { row: number; reason: string }[] };
     busy: boolean; onconfirm: () => void; onclose: () => void;
@@ -7,7 +7,7 @@
 
   let onlyBad = $state(false);
   const reasons = $derived(new Map(result.errors.map((e) => [e.row, e.reason])));
-  const shown = $derived(rows.map((r, i) => ({ ...r, line: i + 2 })).filter((r) => !onlyBad || reasons.has(r.line)));
+  const shown = $derived(rows.filter((r) => !onlyBad || reasons.has(r.line)));
 </script>
 
 <div class="fixed inset-0 z-10 flex items-center justify-center bg-slate-900/40 p-4">
@@ -27,7 +27,8 @@
           {#each shown as r (r.line)}
             <tr class="border-t border-slate-100 {reasons.has(r.line) ? 'bg-amber-50' : ''}">
               <td class="px-3 py-2">{r.line}</td>
-              <td class="max-w-xs truncate px-3 py-2">{r.text}</td>
+              <td class="max-w-xs px-3 py-2"><span class="line-clamp-2">{r.text}</span>
+                <span class="text-xs text-slate-500">A. {r.a} • B. {r.b} • C. {r.c} • D. {r.d}</span></td>
               <td class="px-3 py-2">{r.topic}</td>
               <td class="px-3 py-2">{r.answer || '—'}</td>
               <td class="px-3 py-2">{reasons.get(r.line) ?? 'Siap'}</td>

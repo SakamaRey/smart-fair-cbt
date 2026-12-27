@@ -11,6 +11,8 @@ import { IMAGE_NAME } from '../images.ts';
 const LEVELS = ['Mudah', 'Sedang', 'Sulit'] as const;
 const ANSWERS = ['A', 'B', 'C', 'D'] as const;
 const MAX_IMPORT = 500;
+// Sel tanggal Excel (mis. "1/2" yang berubah jadi 2 Januari) tiba dalam bentuk ini.
+const EXCEL_DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
 /** Satu aturan untuk form web dan impor Excel. */
 function parse(b: Record<string, unknown>) {
@@ -123,26 +125,33 @@ export function questionRoutes(db: Db, config: Config) {
     if (!Array.isArray(rows) || rows.length === 0 || rows.length > MAX_IMPORT) fail(400, `Impor 1-${MAX_IMPORT} baris.`);
 
     const existing = await db.select().from(questions).where(eq(questions.bankId, bankId));
-    const seen = new Set(existing.map(signature));
+    const seen = new Map(existing.map((q) => [signature(q), q.groupId]));
     const groups = new Map<string, string>();
     const errors: { row: number; reason: string }[] = [];
     const valid: (typeof questions.$inferInsert)[] = [];
     const cell = (v: unknown) => (typeof v === 'number' ? String(v) : v);
 
     rows.forEach((raw, i) => {
+      const label = String(raw?.group ?? '').trim();
       try {
+        if (Object.values(raw ?? {}).some((v) => typeof v === 'string' && EXCEL_DATE.test(v)))
+          fail(400, 'Ada sel berformat tanggal. Ubah format sel menjadi Teks.');
         const q = parse({
           topic: cell(raw?.topic), level: raw?.level, text: cell(raw?.text),
           options: [raw?.a, raw?.b, raw?.c, raw?.d].map(cell), answer: raw?.answer,
         });
-        if (seen.has(signature(q))) fail(409, 'Soal yang sama sudah ada.');
-        seen.add(signature(q));
-        const label = String(raw?.group ?? '').trim();
+        const same = seen.get(signature(q));
+        if (same) {
+          // Baris yang sudah pernah diimpor menentukan kelompok untuk baris sekelompoknya.
+          if (label) groups.set(label, same);
+          fail(409, 'Soal yang sama sudah ada.');
+        }
         const groupId = (label && groups.get(label)) || randomUUID();
+        seen.set(signature(q), groupId);
         if (label) groups.set(label, groupId);
         valid.push({ ...q, bankId, groupId, createdBy: c.get('session').userId });
       } catch (err) {
-        errors.push({ row: i + 2, reason: (err as Error).message });
+        errors.push({ row: Number.isInteger(raw?.line) ? raw.line : i + 2, reason: (err as Error).message });
       }
     });
 

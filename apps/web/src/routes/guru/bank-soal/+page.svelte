@@ -63,7 +63,7 @@
     run(async () => {
       bankId = (await api('POST', '/teacher/banks', { name: newBank })).id;
       questions = [];
-      newBank = '';
+      newBank = search = topic = level = '';
     }, 'Bank soal dibuat.');
   };
 
@@ -80,9 +80,11 @@
       const index = Object.entries(columns).map(([key, title]) => [key, col(title)] as const);
       if (index.some(([key, i]) => i < 0 && key !== 'level' && key !== 'group'))
         throw new Error('Judul kolom tidak lengkap. Gunakan template soal.');
+      // Nomor baris dicatat sebelum baris kosong dibuang, supaya sama dengan di Excel.
       const rows = data
-        .filter((r) => r.some((v) => v !== null && v !== ''))
-        .map((r) => Object.fromEntries(index.map(([key, i]) => [key, r[i] ?? ''])));
+        .map((r, n) => ({ r, line: n + 2 }))
+        .filter(({ r }) => r.some((v) => v !== null && v !== ''))
+        .map(({ r, line }) => ({ ...Object.fromEntries(index.map(([key, i]) => [key, r[i] ?? ''])), line }));
       const result = await api('POST', `/teacher/banks/${target}/import`, { rows, dryRun: true });
       preview = { bankId: target, fileName: file.name, rows, result };
     });
