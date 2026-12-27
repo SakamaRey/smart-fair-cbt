@@ -6,14 +6,20 @@ import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import type { Db } from './db/client.ts';
 import type { Config } from './http.ts';
+import { imageRoutes, MAX_UPLOAD } from './images.ts';
+import { questionRoutes } from './routes/questions.ts';
 import { authRoutes } from './routes/auth.ts';
 import { teacherRoutes } from './routes/teacher.ts';
 
 export function createApp(db: Db, config: Config) {
   const app = new Hono();
-  app.use('*', bodyLimit({ maxSize: 1024 * 1024 }));
+  const limit = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => c.json({ error: 'File atau data terlalu besar.' }, 413) });
+  const [normal, upload] = [limit(2 * 1024 * 1024), limit(MAX_UPLOAD)];
+  app.use('*', (c, next) => (c.req.path === '/api/teacher/images' ? upload : normal)(c, next));
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.route('/api', authRoutes(db, config)); // daftar dulu: rute masuk tidak boleh kena penjaga guru
+  app.route('/api/teacher', questionRoutes(db, config));
+  app.route('/api', imageRoutes(db, config));
   app.route('/api/teacher', teacherRoutes(db));
   app.all('/api/*', (c) => c.json({ error: 'Alamat tidak ditemukan.' }, 404));
 

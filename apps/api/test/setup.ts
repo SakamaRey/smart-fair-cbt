@@ -5,5 +5,5 @@ export const db = connect(process.env.TEST_DATABASE_URL ?? 'postgres://postgres:
 
 export async function resetDb() {
   await runMigrations(db);
-  await db.execute(sql`truncate auth_sessions, students, classes, teachers restart identity cascade`);
+  await db.execute(sql`truncate questions, banks, auth_sessions, students, classes, teachers restart identity cascade`);
 }

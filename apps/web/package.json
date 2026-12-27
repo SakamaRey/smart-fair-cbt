@@ -15,6 +15,7 @@
     "@sveltejs/kit": "^3.7.0",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/katex": "^0.16.8",
     "read-excel-file": "^9.3.32",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
@@ -24,5 +25,8 @@
   },
   "imports": {
     "#lib/*": "./src/lib/*"
+  },
+  "dependencies": {
+    "katex": "^0.19.4"
   }
 }

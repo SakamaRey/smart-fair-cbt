@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, pgTable, serial, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -39,3 +39,22 @@ export const authSessions = pgTable('auth_sessions', {
   uniqueIndex('one_device_per_student').on(t.userId).where(sql`${t.role} = 'student'`),
   index('sessions_by_user').on(t.role, t.userId),
 ]);
+
+export const banks = pgTable('banks', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull().unique(), // nama mata pelajaran
+});
+
+export const questions = pgTable('questions', {
+  id: serial('id').primaryKey(),
+  bankId: integer('bank_id').notNull().references(() => banks.id),
+  topic: text('topic').notNull(),
+  level: text('level', { enum: ['Mudah', 'Sedang', 'Sulit'] }).notNull().default('Sedang'),
+  text: text('text').notNull(),
+  options: jsonb('options').$type<string[]>().notNull(),
+  answer: text('answer', { enum: ['A', 'B', 'C', 'D'] }).notNull(),
+  image: text('image'),
+  groupId: uuid('group_id').notNull().defaultRandom(), // versi serupa berbagi nilai ini
+  createdBy: integer('created_by').notNull().references(() => teachers.id),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [index('questions_by_bank').on(t.bankId)]);

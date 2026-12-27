@@ -1,0 +1,154 @@
+import { randomUUID } from 'node:crypto';
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Hono } from 'hono';
+import { asc, count, eq, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.ts';
+import { banks, questions } from '../db/schema.ts';
+import { body, fail, id, requireTeacher, signedIn, str, type Config, type Env } from '../http.ts';
+import { IMAGE_NAME } from '../images.ts';
+
+const LEVELS = ['Mudah', 'Sedang', 'Sulit'] as const;
+const ANSWERS = ['A', 'B', 'C', 'D'] as const;
+const MAX_IMPORT = 500;
+
+/** Satu aturan untuk form web dan impor Excel. */
+function parse(b: Record<string, unknown>) {
+  const topic = str(b.topic, 'Topik');
+  const level = (b.level ? LEVELS.find((l) => l.toLowerCase() === String(b.level).trim().toLowerCase()) : 'Sedang')
+    ?? fail(400, 'Level harus Mudah, Sedang, atau Sulit.');
+  const text = str(b.text, 'Pertanyaan', 1, 2000);
+  const raw = Array.isArray(b.options) && b.options.length === 4 ? b.options : fail(400, 'Harus ada opsi A, B, C, dan D.');
+  const options = raw.map((o, i) => str(o, `Opsi ${ANSWERS[i]}`, 1, 500));
+  if (new Set(options).size !== 4) fail(400, 'Ada opsi yang kembar.');
+  const answer = ANSWERS.find((a) => a === String(b.answer ?? '').trim().toUpperCase()) ?? fail(400, 'Pilih kunci jawaban A-D.');
+  return { topic, level, text, options, answer };
+}
+
+const signature = (q: { text: string; options: string[] }) => JSON.stringify([q.text, ...q.options]);
+
+export function questionRoutes(db: Db, config: Config) {
+  const app = new Hono<Env>();
+
+  const bank = async (raw: string) => {
+    const [row] = await db.select().from(banks).where(eq(banks.id, id(raw)));
+    if (!row) fail(404, 'Bank soal tidak ditemukan.');
+    return row;
+  };
+  const owned = async (raw: string, teacherId: number) => {
+    const [row] = await db.select().from(questions).where(eq(questions.id, id(raw)));
+    if (!row) fail(404, 'Soal tidak ditemukan.');
+    if (row.createdBy !== teacherId) fail(403, 'Hanya pembuat soal yang bisa mengubahnya.');
+    return row;
+  };
+  const imageOf = async (value: unknown) => {
+    if (!value) return null;
+    if (typeof value !== 'string' || !IMAGE_NAME.test(value)) fail(400, 'Gambar tidak valid.');
+    await access(join(config.uploadDir, value)).catch(() => fail(400, 'Gambar tidak ditemukan, unggah ulang.'));
+    return value;
+  };
+  const bankName = async (value: unknown, except = 0) => {
+    const name = str(value, 'Nama mata pelajaran', 1, 50);
+    const [same] = await db.select().from(banks).where(sql`lower(${banks.name}) = lower(${name})`);
+    if (same && same.id !== except) fail(409, 'Bank soal mata pelajaran ini sudah ada.');
+    return name;
+  };
+
+  const guard = [signedIn(db), requireTeacher] as const;
+
+  app.get('/banks', ...guard, async (c) => c.json(
+    await db.select({ id: banks.id, name: banks.name, questionCount: count(questions.id) })
+      .from(banks).leftJoin(questions, eq(questions.bankId, banks.id)).groupBy(banks.id).orderBy(asc(banks.name))));
+
+  app.post('/banks', ...guard, async (c) => {
+    const name = await bankName((await body(c)).name);
+    const [row] = await db.insert(banks).values({ name }).returning();
+    return c.json(row, 201);
+  });
+
+  app.patch('/banks/:bankId', ...guard, async (c) => {
+    const current = await bank(c.req.param('bankId'));
+    const name = await bankName((await body(c)).name, current.id);
+    await db.update(banks).set({ name }).where(eq(banks.id, current.id));
+    return c.json({ ok: true });
+  });
+
+  app.delete('/banks/:bankId', ...guard, async (c) => {
+    const { id: bankId } = await bank(c.req.param('bankId'));
+    const [used] = await db.select().from(questions).where(eq(questions.bankId, bankId)).limit(1);
+    if (used) fail(409, 'Bank soal masih berisi soal.');
+    await db.delete(banks).where(eq(banks.id, bankId));
+    return c.json({ ok: true });
+  });
+
+  app.get('/banks/:bankId/questions', ...guard, async (c) => {
+    const { id: bankId } = await bank(c.req.param('bankId'));
+    const rows = await db.select().from(questions).where(eq(questions.bankId, bankId)).orderBy(asc(questions.id));
+    return c.json(rows.map(({ createdBy, ...q }) => ({ ...q, mine: createdBy === c.get('session').userId })));
+  });
+
+  app.post('/banks/:bankId/questions', ...guard, async (c) => {
+    const { id: bankId } = await bank(c.req.param('bankId'));
+    const b = await body(c);
+    const values = { ...parse(b), image: await imageOf(b.image), bankId, createdBy: c.get('session').userId };
+    const [row] = await db.insert(questions).values(values).returning({ id: questions.id });
+    return c.json(row, 201);
+  });
+
+  app.patch('/questions/:id', ...guard, async (c) => {
+    const current = await owned(c.req.param('id'), c.get('session').userId);
+    const b = await body(c);
+    await db.update(questions).set({ ...parse(b), image: await imageOf(b.image), updatedAt: new Date() })
+      .where(eq(questions.id, current.id));
+    return c.json({ ok: true });
+  });
+
+  app.delete('/questions/:id', ...guard, async (c) => {
+    const current = await owned(c.req.param('id'), c.get('session').userId);
+    await db.delete(questions).where(eq(questions.id, current.id));
+    return c.json({ ok: true });
+  });
+
+  app.post('/questions/:id/version', ...guard, async (c) => {
+    const { bankId, groupId, createdBy } = await owned(c.req.param('id'), c.get('session').userId);
+    const b = await body(c);
+    const [row] = await db.insert(questions)
+      .values({ ...parse(b), image: await imageOf(b.image), bankId, groupId, createdBy }).returning({ id: questions.id });
+    return c.json(row, 201);
+  });
+
+  app.post('/banks/:bankId/import', ...guard, async (c) => {
+    const { id: bankId } = await bank(c.req.param('bankId'));
+    const { rows, dryRun } = await body(c);
+    if (!Array.isArray(rows) || rows.length === 0 || rows.length > MAX_IMPORT) fail(400, `Impor 1-${MAX_IMPORT} baris.`);
+
+    const existing = await db.select().from(questions).where(eq(questions.bankId, bankId));
+    const seen = new Set(existing.map(signature));
+    const groups = new Map<string, string>();
+    const errors: { row: number; reason: string }[] = [];
+    const valid: (typeof questions.$inferInsert)[] = [];
+    const cell = (v: unknown) => (typeof v === 'number' ? String(v) : v);
+
+    rows.forEach((raw, i) => {
+      try {
+        const q = parse({
+          topic: cell(raw?.topic), level: raw?.level, text: cell(raw?.text),
+          options: [raw?.a, raw?.b, raw?.c, raw?.d].map(cell), answer: raw?.answer,
+        });
+        if (seen.has(signature(q))) fail(409, 'Soal yang sama sudah ada.');
+        seen.add(signature(q));
+        const label = String(raw?.group ?? '').trim();
+        const groupId = (label && groups.get(label)) || randomUUID();
+        if (label) groups.set(label, groupId);
+        valid.push({ ...q, bankId, groupId, createdBy: c.get('session').userId });
+      } catch (err) {
+        errors.push({ row: i + 2, reason: (err as Error).message });
+      }
+    });
+
+    if (dryRun !== true && valid.length) await db.insert(questions).values(valid);
+    return c.json({ valid: valid.length, errors });
+  });
+
+  return app;
+}

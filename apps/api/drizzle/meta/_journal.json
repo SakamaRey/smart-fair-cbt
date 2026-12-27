@@ -8,6 +8,13 @@
       "when": 1798284334098,
       "tag": "0000_narrow_krista_starr",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798380077073,
+      "tag": "0001_daily_gravity",
+      "breakpoints": true
     }
   ]
 }

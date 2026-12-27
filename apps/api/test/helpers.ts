@@ -1,7 +1,10 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createApp } from '../src/app.ts';
 import { db } from './setup.ts';
 
-export const app = createApp(db, { signupCode: 'KODE-SEKOLAH' });
+export const app = createApp(db, { signupCode: 'KODE-SEKOLAH', uploadDir: mkdtempSync(join(tmpdir(), 'cbt-')) });
 
 export async function call(method: string, path: string, body?: unknown, cookie?: string) {
   const res = await app.request(path, {
