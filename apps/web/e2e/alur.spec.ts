@@ -10,6 +10,7 @@ async function guru(page: Page) {
   await page.getByLabel('Email').fill('sari@smpn1.sch.id');
   await page.getByLabel('Kata Sandi').fill('sandiguru1');
   await page.getByRole('button', { name: 'Masuk' }).click();
+  await page.getByRole('link', { name: 'Kelas & Siswa' }).click();
   await expect(page.getByRole('heading', { name: 'Kelas & Daftar Siswa' })).toBeVisible();
 }
 
@@ -29,6 +30,7 @@ test('guru daftar, membuat kelas, mengimpor siswa', async ({ page }) => {
   await page.getByLabel('Konfirmasi').fill('sandiguru1');
   await page.getByLabel('Kode Sekolah').fill('KODE-SEKOLAH-E2E');
   await page.getByRole('button', { name: 'Buat Akun Guru' }).click();
+  await page.getByRole('link', { name: 'Kelas & Siswa' }).click();
 
   await page.getByLabel('Nama kelas baru').fill('8A');
   await page.getByRole('button', { name: '+ Kelas Baru' }).click();

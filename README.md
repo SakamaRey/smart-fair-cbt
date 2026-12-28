@@ -3,7 +3,8 @@
 Aplikasi ujian berbasis web untuk SMP. **Masih dalam pengembangan.**
 
 Sudah ada (Fase 1A-1B): bank soal per mata pelajaran (pilihan ganda, gambar, rumus, versi serupa, impor Excel), daftar/login guru, kelola kelas dan siswa (termasuk impor Excel), login siswa dengan NIS, wajib ganti sandi, kunci setelah 5 kali salah, dan satu akun satu perangkat.
-Belum ada: sesi ujian, layar ujian, pengawasan, dan laporan.
+Sesi ujian (kode dan QR, lobby siswa, unduhan soal terenkripsi) juga sudah ada.
+Belum ada: layar ujian, pengawasan, dan laporan.
 
 ## Menjalankan
 Butuh Node.js 22+, pnpm 10, dan Docker (atau PostgreSQL 16 sendiri).
@@ -31,6 +32,14 @@ Tiap mata pelajaran punya bank sendiri. Semua guru bisa melihatnya (termasuk kun
 Gambar tersimpan di folder `uploads/` (atau `UPLOAD_DIR`). **Cadangkan folder ini bersama database.**
 
 Sesudah mengambil kode baru: `pnpm install && pnpm db:migrate && pnpm build`.
+
+## Sesi ujian
+1. Guru: **Sesi Ujian** > **Buat Sesi**, lalu **Buka Lobby**. Siswa memindai QR atau mengetik kode.
+2. Setelah siswa masuk dan soal terunduh, tekan **Mulai Ujian**.
+
+Agar QR bisa dipindai HP, buka halaman guru lewat alamat IP komputer server (mis. `http://192.168.1.10:3000`), bukan `localhost`.
+
+**Offline:** soal tersimpan di perangkat sejak di lobby, tetapi saat ujian dimulai perangkat harus tersambung sebentar untuk menerima kunci pembuka. Di HTTP biasa, jangan tutup atau muat ulang halaman saat sinyal putus. Di HTTPS, halaman bisa dibuka lagi.
 
 ## Tes
 ```sh

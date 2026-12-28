@@ -23,7 +23,7 @@
         await goto(res.mustChangePassword ? '/ganti-sandi' : '/siswa');
       } else {
         await api('POST', '/teacher/login', { email: username, password });
-        await goto('/guru/kelas');
+        await goto('/guru');
       }
     } catch (err) {
       error = (err as Error).message;

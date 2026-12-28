@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test';
+
+test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', async ({ page, browser }) => {
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/');
+  const api = async (path: string, data: object) => (await page.request.post(`/api${path}`, { data })).json();
+  await api('/teacher/register', { name: 'Bu Ujian', email: 'ujian@smpn1.sch.id', password: 'sandiguru1', signupCode: 'KODE-SEKOLAH-E2E' });
+  const kelas = await api('/teacher/classes', { name: '7Z' });
+  await api('/teacher/students', { nis: '900001', name: 'Citra', classId: kelas.id });
+  const bank = await api('/teacher/banks', { name: 'IPS' });
+  for (const n of [1, 2]) await api(`/teacher/banks/${bank.id}/questions`, { topic: 'Peta', text: `Soal peta ${n}`, options: ['a', 'b', 'c', 'd'], answer: 'A' });
+
+  await page.goto('/guru/sesi/baru');
+  await page.getByLabel('Nama Ujian').fill('Ulangan IPS');
+  await page.getByLabel('Bank Soal').selectOption({ label: 'IPS' });
+  await page.getByLabel(/7Z/).check();
+  await page.getByRole('button', { name: 'Pilih semua' }).click();
+  await page.getByRole('button', { name: 'Simpan Sesi' }).click();
+  await page.getByRole('button', { name: 'Buka Lobby' }).click();
+  await expect(page.getByTestId('status')).toHaveText('Lobby dibuka');
+  const code = (await page.getByTestId('code').textContent())!;
+
+  const hp = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const siswa = await hp.newPage();
+  await siswa.goto(`/siswa?kode=${code}`);
+  await siswa.getByLabel('NIS').fill('900001');
+  await siswa.getByLabel('Kata Sandi').fill('900001');
+  await siswa.getByRole('button', { name: 'Masuk' }).click();
+  await siswa.getByLabel('Kata Sandi Baru').fill('rahasia99');
+  await siswa.getByLabel('Ulangi').fill('rahasia99');
+  await siswa.getByRole('button', { name: 'Simpan' }).click();
+  await expect(siswa.getByLabel('Kode sesi')).toHaveValue(code);
+  await siswa.getByRole('button', { name: 'Masuk Lobby' }).click();
+  await expect(siswa.getByText('Soal sudah tersimpan di perangkat')).toBeVisible();
+  expect(await siswa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await expect(page.getByText('Siswa masuk: 1 / 1')).toBeVisible();
+  await page.getByRole('button', { name: 'Mulai Ujian' }).click();
+  await expect(siswa.getByRole('status')).toContainText('2 soal siap', { timeout: 10_000 });
+
+  await siswa.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await hp.setOffline(true);
+  await siswa.reload();
+  await expect(siswa.getByTestId('koneksi')).toContainText('Offline');
+  await expect(siswa.getByRole('status')).toContainText('2 soal siap');
+  await hp.setOffline(false);
+  await expect(siswa.getByTestId('koneksi')).toHaveText('Tersambung', { timeout: 10_000 });
+
+  await siswa.goto('/siswa');
+  await siswa.getByRole('button', { name: 'Keluar' }).click();
+  await expect(siswa.getByRole('alert')).toContainText('Ujian sedang berlangsung');
+
+  await page.getByRole('button', { name: 'Akhiri Ujian' }).click();
+  await expect(page.getByTestId('status')).toHaveText('Selesai');
+});

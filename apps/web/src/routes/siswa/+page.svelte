@@ -1,29 +1,54 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { api } from '#lib/api.ts';
+  import { pendingCode } from '#lib/pending.ts';
 
   let me = $state<{ name: string; nis: string; className: string }>();
+  let code = $state('');
+  let error = $state('');
+  let busy = $state(false);
 
   onMount(async () => {
-    try { me = await api('GET', '/student/profile'); }
+    // Kode dari QR disimpan dulu, supaya tidak hilang bila siswa harus masuk dulu.
+    const fromQr = page.url.searchParams.get('kode');
+    if (fromQr) pendingCode.set(fromQr);
+    try { me = await api('GET', '/student/profile'); code = fromQr ?? pendingCode.get(); }
     catch { await goto('/'); }
   });
 
+  async function join(e: SubmitEvent) {
+    e.preventDefault();
+    busy = true;
+    error = '';
+    try {
+      const { examId } = await api('POST', '/student/exams/join', { code });
+      pendingCode.set('');
+      await goto(`/siswa/lobby?sesi=${examId}`);
+    } catch (err) {
+      error = (err as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+
   async function logout() {
-    await api('POST', '/logout', {});
-    await goto('/');
+    try { await api('POST', '/logout', {}); await goto('/'); }
+    catch (err) { error = (err as Error).message; }
   }
 </script>
 
 {#if me}
   <main class="flex min-h-dvh items-center justify-center p-4">
-    <div class="card w-full max-w-sm space-y-4 p-6">
+    <form class="card w-full max-w-sm space-y-4 p-6" onsubmit={join}>
       <p class="text-sm text-slate-600">{me.name} • NIS {me.nis} • Kelas {me.className}</p>
       <h1 class="text-xl font-bold">Masukkan Kode Sesi</h1>
-      <input class="input" placeholder="Contoh: MTK-8A" disabled aria-label="Kode sesi" />
-      <p class="text-sm text-slate-500">Sesi ujian belum tersedia di versi ini.</p>
-      <button class="btn-outline w-full" onclick={logout}>Keluar</button>
-    </div>
+      <input class="input text-center font-mono text-2xl uppercase tracking-widest" bind:value={code} required maxlength="12"
+        aria-label="Kode sesi" autocapitalize="characters" autocomplete="off" />
+      {#if error}<p class="alert" role="alert">{error}</p>{/if}
+      <button class="btn-primary w-full" disabled={busy}>Masuk Lobby</button>
+      <button type="button" class="btn-outline w-full" onclick={logout}>Keluar</button>
+    </form>
   </main>
 {/if}

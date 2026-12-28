@@ -1,3 +1,8 @@
+export class ApiError extends Error {
+  /** 0 berarti server tidak terjangkau. */
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 /** Memanggil API; melempar Error berisi pesan bahasa Indonesia dari server. */
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, {
@@ -5,9 +10,9 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => null);
-  if (!res) throw new Error('Tidak bisa terhubung ke server. Periksa koneksi.');
+  if (!res) throw new ApiError('Tidak bisa terhubung ke server. Periksa koneksi.', 0);
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? 'Terjadi kesalahan.');
+  if (!res.ok) throw new ApiError(data?.error ?? 'Terjadi kesalahan.', res.status);
   return data as T;
 }
 
