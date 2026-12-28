@@ -1,0 +1,193 @@
+import { createCipheriv, randomBytes, randomInt } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Hono } from 'hono';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
+import type { Db } from '../db/client.ts';
+import { banks, classes, examClasses, examParticipants, examQuestions, exams, questions, students, type Paper } from '../db/schema.ts';
+import { body, fail, id, requireStudent, requireTeacher, signedIn, str, type Config, type Env } from '../http.ts';
+
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // tanpa 0/O, 1/I/L
+const MAX_QUESTIONS = 100;
+type Exam = typeof exams.$inferSelect;
+
+/** "Berlangsung" berakhir sendiri saat waktunya habis; jam server yang dipakai. */
+export const statusOf = (e: Exam, now = new Date()) =>
+  e.status === 'running' && e.endsAt! <= now ? ('ended' as const) : e.status;
+
+function shuffle<T>(list: readonly T[]): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export function examRoutes(db: Db, config: Config) {
+  const app = new Hono<Env>();
+  const teacher = [signedIn(db), requireTeacher] as const;
+  const student = [signedIn(db), requireStudent(db)] as const;
+
+  const find = async (raw: string) => {
+    const [row] = await db.select().from(exams).where(eq(exams.id, id(raw)));
+    if (!row) fail(404, 'Sesi tidak ditemukan.');
+    return row;
+  };
+
+  const summary = async (e: Exam, teacherId: number) => {
+    const cls = await db.select({ name: classes.name }).from(examClasses)
+      .innerJoin(classes, eq(classes.id, examClasses.classId)).where(eq(examClasses.examId, e.id)).orderBy(asc(classes.name));
+    const groups = await db.selectDistinct({ g: examQuestions.groupId }).from(examQuestions).where(eq(examQuestions.examId, e.id));
+    const [{ joined }] = await db.select({ joined: count() }).from(examParticipants).where(eq(examParticipants.examId, e.id));
+    return {
+      id: e.id, name: e.name, bankName: e.bankName, durationMin: e.durationMin, code: e.code, status: statusOf(e),
+      endsAt: e.endsAt, serverNow: new Date(), classNames: cls.map((c) => c.name), questionCount: groups.length, joined,
+      mine: e.createdBy === teacherId,
+    };
+  };
+
+  app.get('/teacher/exams', ...teacher, async (c) => {
+    const rows = await db.select().from(exams).orderBy(desc(exams.id));
+    return c.json(await Promise.all(rows.map((e) => summary(e, c.get('session').userId))));
+  });
+
+  app.post('/teacher/exams', ...teacher, async (c) => {
+    const b = await body(c);
+    const name = str(b.name, 'Nama ujian');
+    const durationMin = Number(b.durationMin);
+    if (!Number.isInteger(durationMin) || durationMin < 5 || durationMin > 240) fail(400, 'Durasi harus 5-240 menit.');
+    const [bank] = await db.select().from(banks).where(eq(banks.id, id(b.bankId)));
+    if (!bank) fail(400, 'Bank soal tidak ditemukan.');
+    const classIds = [...new Set((Array.isArray(b.classIds) ? b.classIds : []).map(Number))];
+    const found = classIds.length && classIds.every(Number.isInteger)
+      ? await db.select().from(classes).where(inArray(classes.id, classIds)) : [];
+    if (!classIds.length || found.length !== classIds.length) fail(400, 'Pilih minimal satu kelas.');
+
+    const pool = await db.select().from(questions).where(eq(questions.bankId, bank.id));
+    let chosen: string[] = [];
+    if (Array.isArray(b.random)) {
+      for (const rule of b.random as { topic?: unknown; count?: unknown }[]) {
+        const groups = [...new Set(pool.filter((q) => q.topic === rule?.topic).map((q) => q.groupId))].filter((g) => !chosen.includes(g));
+        const n = Number(rule?.count);
+        if (!Number.isInteger(n) || n < 1 || n > groups.length) fail(400, `Jumlah soal topik "${rule?.topic}" harus 1-${groups.length}.`);
+        chosen.push(...shuffle(groups).slice(0, n));
+      }
+    } else if (Array.isArray(b.groupIds)) {
+      chosen = [...new Set(b.groupIds as string[])];
+      if (chosen.some((g) => !pool.some((q) => q.groupId === g))) fail(400, 'Ada soal yang tidak ditemukan. Muat ulang halaman.');
+    }
+    if (!chosen.length || chosen.length > MAX_QUESTIONS) fail(400, `Pilih 1-${MAX_QUESTIONS} soal.`);
+
+    const created = await db.transaction(async (tx) => {
+      let exam: Exam | undefined;
+      while (!exam) {
+        const code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
+        [exam] = await tx.insert(exams).values({
+          name, bankName: bank.name, durationMin, code, packageKey: randomBytes(32).toString('base64'), createdBy: c.get('session').userId,
+        }).onConflictDoNothing().returning();
+      }
+      const examId = exam.id;
+      await tx.insert(examClasses).values(classIds.map((classId) => ({ examId, classId })));
+      await tx.insert(examQuestions).values(pool.filter((q) => chosen.includes(q.groupId)).map((q) => ({
+        examId, groupId: q.groupId, topic: q.topic, level: q.level, text: q.text, options: q.options, answer: q.answer, image: q.image,
+      })));
+      return exam;
+    });
+    return c.json({ id: created.id }, 201);
+  });
+
+  app.get('/teacher/exams/:id', ...teacher, async (c) => {
+    const exam = await find(c.req.param('id'));
+    const participants = await db.select({ nis: students.nis, name: students.name, className: classes.name, joinedAt: examParticipants.joinedAt })
+      .from(examParticipants).innerJoin(students, eq(students.id, examParticipants.studentId))
+      .innerJoin(classes, eq(classes.id, students.classId))
+      .where(eq(examParticipants.examId, exam.id)).orderBy(asc(classes.name), asc(students.name));
+    const [{ invited }] = await db.select({ invited: count() }).from(students)
+      .innerJoin(examClasses, and(eq(examClasses.classId, students.classId), eq(examClasses.examId, exam.id)));
+    return c.json({ ...(await summary(exam, c.get('session').userId)), participants, invited });
+  });
+
+  const own = async (raw: string, teacherId: number) => {
+    const exam = await find(raw);
+    if (exam.createdBy !== teacherId) fail(403, 'Hanya pembuat sesi yang bisa mengaturnya.');
+    return exam;
+  };
+  const transitions = { open: ['draft'], start: ['open'], end: ['open', 'running'] } as const;
+  for (const [action, from] of Object.entries(transitions)) {
+    app.post(`/teacher/exams/:id/${action}`, ...teacher, async (c) => {
+      const exam = await own(c.req.param('id')!, c.get('session').userId);
+      const now = new Date();
+      const set = action === 'open' ? { status: 'open' as const }
+        : action === 'start' ? { status: 'running' as const, startedAt: now, endsAt: new Date(+now + exam.durationMin * 60_000) }
+        : { status: 'ended' as const, endsAt: now };
+      // Syarat status ikut di UPDATE: klik ganda tidak memulai ulang hitungan waktu.
+      const changed = await db.update(exams).set(set)
+        .where(and(eq(exams.id, exam.id), inArray(exams.status, [...from]))).returning({ id: exams.id });
+      if (!changed.length || statusOf(exam) === 'ended') fail(409, 'Status sesi sudah berubah. Muat ulang halaman.');
+      return c.json({ ok: true });
+    });
+  }
+
+  app.delete('/teacher/exams/:id', ...teacher, async (c) => {
+    const exam = await own(c.req.param('id'), c.get('session').userId);
+    if (exam.status !== 'draft') fail(409, 'Hanya sesi draf yang bisa dihapus.');
+    await db.delete(exams).where(eq(exams.id, exam.id));
+    return c.json({ ok: true });
+  });
+
+  // ---- Siswa ----
+
+  app.post('/student/exams/join', ...student, async (c) => {
+    const code = str((await body(c)).code, 'Kode sesi', 1, 12).toUpperCase();
+    const [exam] = await db.select().from(exams).where(eq(exams.code, code));
+    const status = exam && statusOf(exam);
+    if (status !== 'open' && status !== 'running') fail(404, 'Sesi tidak ditemukan atau sudah selesai. Periksa kode dari pengawas.');
+    const [me] = await db.select().from(students).where(eq(students.id, c.get('session').userId));
+    const [invited] = await db.select().from(examClasses)
+      .where(and(eq(examClasses.examId, exam.id), eq(examClasses.classId, me.classId)));
+    if (!invited) fail(403, 'Sesi ini bukan untuk kelasmu.');
+
+    // Satu versi per kelompok; urutan nomor dan opsi diacak, lalu disimpan sekali saja.
+    const all = await db.select().from(examQuestions).where(eq(examQuestions.examId, exam.id));
+    const byGroup = Map.groupBy(all, (q) => q.groupId);
+    const paper: Paper = shuffle([...byGroup.values()])
+      .map((versions) => ({ q: versions[randomInt(versions.length)].id, order: shuffle([0, 1, 2, 3]) }));
+    await db.insert(examParticipants).values({ examId: exam.id, studentId: me.id, paper }).onConflictDoNothing();
+    return c.json({ examId: exam.id });
+  });
+
+  const mine = async (raw: string, studentId: number) => {
+    const examId = id(raw);
+    const [row] = await db.select().from(examParticipants).innerJoin(exams, eq(exams.id, examParticipants.examId))
+      .where(and(eq(examParticipants.examId, examId), eq(examParticipants.studentId, studentId)));
+    if (!row) fail(404, 'Sesi tidak ditemukan.');
+    return { exam: row.exams, paper: row.exam_participants.paper };
+  };
+
+  app.get('/student/exams/:id/package', ...student, async (c) => {
+    const { exam, paper } = await mine(c.req.param('id'), c.get('session').userId);
+    const rows = await db.select().from(examQuestions).where(eq(examQuestions.examId, exam.id));
+    const byId = new Map(rows.map((q) => [q.id, q]));
+    const list = await Promise.all(paper.map(async ({ q, order }) => {
+      const item = byId.get(q)!;
+      // Gambar ikut di dalam paket: tersimpan offline dan tidak bisa diintip sebelum mulai.
+      const image = item.image
+        ? await readFile(join(config.uploadDir, item.image)).then((f) => `data:image/webp;base64,${f.toString('base64')}`, () => null)
+        : null;
+      return { id: q, text: item.text, options: order.map((i) => item.options[i]), image };
+    }));
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', Buffer.from(exam.packageKey, 'base64'), iv);
+    const data = Buffer.concat([cipher.update(JSON.stringify({ questions: list })), cipher.final(), cipher.getAuthTag()]);
+    return c.json({ name: exam.name, bankName: exam.bankName, durationMin: exam.durationMin, count: list.length, iv: iv.toString('base64'), data: data.toString('base64') });
+  });
+
+  app.get('/student/exams/:id/status', ...student, async (c) => {
+    const { exam } = await mine(c.req.param('id'), c.get('session').userId);
+    const status = statusOf(exam);
+    return c.json({ status, serverNow: new Date(), endsAt: exam.endsAt, key: status === 'running' ? exam.packageKey : undefined });
+  });
+
+  return app;
+}

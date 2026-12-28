@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { deleteCookie, getCookie } from 'hono/cookie';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
-import { createSession, deleteSession, deleteSessions } from '../auth/session.ts';
+import { createSession, deleteSession, deleteSessions, readSession } from '../auth/session.ts';
 import type { Db } from '../db/client.ts';
-import { authSessions, classes, students, teachers } from '../db/schema.ts';
+import { authSessions, classes, examParticipants, exams, students, teachers } from '../db/schema.ts';
 import { throttle } from '../throttle.ts';
 import { body, fail, requireStudent, setSessionCookie, signedIn, str, type Config, type Env } from '../http.ts';
 
@@ -113,6 +113,13 @@ export function authRoutes(db: Db, config: Config) {
 
   app.post('/logout', async (c) => {
     const token = getCookie(c, 'sid');
+    const session = token ? await readSession(db, token) : null;
+    if (session?.role === 'student') {
+      const [busy] = await db.select({ id: exams.id }).from(examParticipants)
+        .innerJoin(exams, eq(exams.id, examParticipants.examId))
+        .where(and(eq(examParticipants.studentId, session.userId), eq(exams.status, 'running'), gt(exams.endsAt, new Date())));
+      if (busy) fail(409, 'Ujian sedang berlangsung. Untuk pindah perangkat, minta pengawas mereset sesimu.');
+    }
     if (token) await deleteSession(db, token);
     deleteCookie(c, 'sid', { path: '/' });
     return c.json({ ok: true });

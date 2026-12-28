@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -58,3 +58,45 @@ export const questions = pgTable('questions', {
   createdBy: integer('created_by').notNull().references(() => teachers.id),
   updatedAt: time('updated_at').notNull().defaultNow(),
 }, (t) => [index('questions_by_bank').on(t.bankId)]);
+
+export const exams = pgTable('exams', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  bankName: text('bank_name').notNull(), // disalin, supaya bank boleh diubah atau dihapus
+  durationMin: integer('duration_min').notNull(),
+  code: text('code').notNull().unique(),
+  status: text('status', { enum: ['draft', 'open', 'running', 'ended'] }).notNull().default('draft'),
+  startedAt: time('started_at'),
+  endsAt: time('ends_at'),
+  packageKey: text('package_key').notNull(),
+  createdBy: integer('created_by').notNull().references(() => teachers.id),
+  createdAt: time('created_at').notNull().defaultNow(),
+});
+
+export const examClasses = pgTable('exam_classes', {
+  examId: integer('exam_id').notNull().references(() => exams.id, { onDelete: 'cascade' }),
+  classId: integer('class_id').notNull().references(() => classes.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.examId, t.classId] })]);
+
+/** Salinan soal saat sesi dibuat: perubahan di bank soal tidak mengubah ujian. */
+export const examQuestions = pgTable('exam_questions', {
+  id: serial('id').primaryKey(),
+  examId: integer('exam_id').notNull().references(() => exams.id, { onDelete: 'cascade' }),
+  groupId: uuid('group_id').notNull(),
+  topic: text('topic').notNull(),
+  level: text('level').notNull(),
+  text: text('text').notNull(),
+  options: jsonb('options').$type<string[]>().notNull(),
+  answer: text('answer').notNull(),
+  image: text('image'),
+}, (t) => [index('exam_questions_by_exam').on(t.examId)]);
+
+export type Paper = { q: number; order: number[] }[];
+
+export const examParticipants = pgTable('exam_participants', {
+  id: serial('id').primaryKey(),
+  examId: integer('exam_id').notNull().references(() => exams.id, { onDelete: 'cascade' }),
+  studentId: integer('student_id').notNull().references(() => students.id, { onDelete: 'cascade' }),
+  paper: jsonb('paper').$type<Paper>().notNull(),
+  joinedAt: time('joined_at').notNull().defaultNow(),
+}, (t) => [uniqueIndex('one_paper_per_student').on(t.examId, t.studentId)]);
