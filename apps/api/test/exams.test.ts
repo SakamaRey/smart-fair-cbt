@@ -102,7 +102,7 @@ test('kunci baru diberikan setelah Mulai; paket tanpa kunci jawaban dan tetap sa
   expect(Date.parse(s.endsAt) - Date.parse(s.serverNow)).toBeGreaterThan(59 * 60_000);
   const paper = decrypt(before, s.key);
   expect(paper.questions).toHaveLength(3);
-  expect(Object.keys(paper.questions[0]).sort()).toEqual(['id', 'image', 'options', 'text']);
+  expect(Object.keys(paper.questions[0]).sort()).toEqual(['id', 'image', 'options', 'text', 'topic']);
   expect([...paper.questions[0].options].sort()).toEqual(['dua', 'empat', 'satu', 'tiga']);
   expect(decrypt(await pkg(id, budi), s.key)).toEqual(paper);
 });
