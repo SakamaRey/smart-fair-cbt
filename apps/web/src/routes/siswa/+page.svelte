@@ -3,7 +3,7 @@
   import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { api } from '#lib/api.ts';
-  import { pendingCode } from '#lib/pending.ts';
+  import { lastStudent, pendingCode } from '#lib/pending.ts';
 
   let me = $state<{ name: string; nis: string; className: string }>();
   let code = $state('');
@@ -34,7 +34,7 @@
   }
 
   async function logout() {
-    try { await api('POST', '/logout', {}); await goto('/'); }
+    try { await api('POST', '/logout', {}); lastStudent.set(''); await goto('/'); }
     catch (err) { error = (err as Error).message; }
   }
 </script>

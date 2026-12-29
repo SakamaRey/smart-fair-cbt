@@ -1,6 +1,6 @@
 export type Exam = {
   id: number; name: string; bankName: string; durationMin: number; code: string; status: 'draft' | 'open' | 'running' | 'ended';
-  endsAt: string | null; serverNow: string; classNames: string[]; questionCount: number; joined: number; mine: boolean;
+  endsAt: string | null; serverNow: string; classNames: string[]; questionCount: number; joined: number; ready: number; mine: boolean;
 };
 export const STATUS = { draft: 'Draf', open: 'Lobby dibuka', running: 'Berlangsung', ended: 'Selesai' };
 

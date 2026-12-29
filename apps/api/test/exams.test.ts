@@ -128,3 +128,23 @@ test('selama berlangsung siswa tidak bisa keluar; setelah waktu habis bisa, kunc
   expect((await join((await detail(id)).code, budi)).status).toBe(404);
   expect((await call('POST', '/api/logout', {}, budi)).status).toBe(200);
 });
+
+test('Batalkan hanya untuk lobby, tidak bisa menghentikan ujian berjalan', async () => {
+  const { id } = (await make()).data;
+  await act(id, 'open');
+  await act(id, 'start');
+  expect((await act(id, 'cancel')).status).toBe(409);
+  expect((await detail(id)).status).toBe('running');
+});
+
+test('guru melihat jumlah perangkat yang sudah menyimpan soal', async () => {
+  const { id } = (await make()).data;
+  await act(id, 'open');
+  const budi = await student();
+  await join((await detail(id)).code, budi);
+  expect(await detail(id)).toMatchObject({ joined: 1, ready: 0 });
+  const { paperId } = await pkg(id, budi);
+  expect((await status(id, budi)).paperId).toBe(paperId);
+  expect((await call('POST', `/api/student/exams/${id}/ready`, {}, budi)).status).toBe(200);
+  expect((await detail(id)).ready).toBe(1);
+});

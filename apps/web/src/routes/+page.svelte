@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { api, deviceId } from '#lib/api.ts';
+  import { lastStudent } from '#lib/pending.ts';
 
   let role = $state<'siswa' | 'guru'>('siswa');
   let username = $state('');
@@ -20,6 +21,7 @@
     try {
       if (role === 'siswa') {
         const res = await api('POST', '/student/login', { nis: username, password, deviceId: deviceId() });
+        lastStudent.set(username.trim()); // ganti pemilik HP bersama sejak saat masuk
         await goto(res.mustChangePassword ? '/ganti-sandi' : '/siswa');
       } else {
         await api('POST', '/teacher/login', { email: username, password });

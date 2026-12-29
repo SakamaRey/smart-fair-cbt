@@ -30,7 +30,7 @@
     return () => { clearInterval(poll); clearInterval(tick); };
   });
 
-  async function act(action: 'open' | 'start' | 'end', question?: string) {
+  async function act(action: 'open' | 'start' | 'cancel' | 'end', question?: string) {
     if (question && !confirm(question)) return;
     busy = true;
     try { await api('POST', `/teacher/exams/${id}/${action}`, {}); await refresh(); }
@@ -58,9 +58,9 @@
         <button class="btn-outline" onclick={remove}>Hapus</button>
         <button class="btn-primary" onclick={() => act('open')} disabled={busy}>Buka Lobby</button>
       {:else if exam.status === 'open'}
-        <button class="btn-outline" onclick={() => act('end', 'Tutup sesi tanpa memulai ujian?')}>Batalkan</button>
+        <button class="btn-outline" onclick={() => act('cancel', 'Tutup sesi tanpa memulai ujian?')}>Batalkan</button>
         <button class="btn-primary" disabled={busy}
-          onclick={() => act('start', `${exam!.joined} dari ${exam!.invited} siswa sudah masuk. Mulai ujian sekarang?`)}>Mulai Ujian</button>
+          onclick={() => act('start', `${exam!.ready} dari ${exam!.invited} siswa sudah menyimpan soal. Mulai ujian sekarang?`)}>Mulai Ujian</button>
       {:else if exam.status === 'running'}
         <button class="btn-primary" onclick={() => act('end', 'Akhiri ujian untuk semua siswa?')} disabled={busy}>Akhiri Ujian</button>
       {/if}
@@ -75,7 +75,7 @@
       {#if local}<p class="alert mt-2 max-w-60 text-xs">QR ini hanya berfungsi di komputer ini. Buka halaman guru lewat alamat IP komputer (mis. http://192.168.1.10:3000) agar bisa dipindai HP.</p>{/if}
     </div>
     <div class="card overflow-x-auto">
-      <p class="p-4 font-bold">Siswa masuk: {exam.joined} / {exam.invited}</p>
+      <p class="p-4 font-bold">Siswa masuk: {exam.joined} / {exam.invited} <span class="ml-3 text-emerald-700">Soal tersimpan: {exam.ready}</span></p>
       <table class="w-full text-left text-sm">
         <tbody>
           {#each exam.participants as p (p.nis)}

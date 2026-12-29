@@ -5,6 +5,7 @@
   import { api, ApiError } from '#lib/api.ts';
   import { clock } from '#lib/exam.ts';
   import { open, packages, type Saved } from '#lib/offline.ts';
+  import { lastStudent } from '#lib/pending.ts';
 
   const examId = Number(page.url.searchParams.get('sesi'));
   let saved = $state<Saved>();
@@ -15,43 +16,69 @@
   let ready = $state(0);
   let now = $state(Date.now());
 
-  function remember(nis?: string) {
+  let stored = $state(false); // benar-benar tersimpan di perangkat, bukan hanya di memori
+  let reported = false;
+
+  async function download(nis: string) {
+    const pkg = await api('GET', `/student/exams/${examId}/package`, undefined, 180_000);
+    saved = { ...pkg, examId, nis } as Saved;
+    ready = 0;
+    reported = false;
+    await store();
+  }
+
+  async function store() {
     try {
-      if (nis) localStorage.setItem('nis', nis);
-      return nis ?? localStorage.getItem('nis') ?? '';
-    } catch { return nis ?? ''; }
+      await packages.put($state.snapshot(saved!));
+      stored = true;
+    } catch {
+      stored = false; // penyimpanan penuh atau diblokir; dicoba lagi pada putaran berikutnya
+    }
+  }
+
+  async function load(nis: string) {
+    const found = await packages.get([examId, nis]).catch(() => undefined);
+    if (found) { saved = found; stored = true; }
   }
 
   async function sync() {
     try {
-      const nis = remember((await api('GET', '/student/profile')).nis);
-      if (saved?.nis !== nis) saved = await packages.get([examId, nis]);
-      if (!saved) {
-        const pkg = await api('GET', `/student/exams/${examId}/package`);
-        saved = { ...pkg, examId, nis };
-        await packages.put($state.snapshot(saved!));
-      }
-      const res = await api('GET', `/student/exams/${examId}/status`);
+      const { nis } = await api('GET', '/student/profile');
+      lastStudent.set(nis);
+      if (saved?.nis !== nis) { saved = undefined; stored = false; ready = 0; await load(nis); }
+      if (!saved) await download(nis);
+      let res = await api('GET', `/student/exams/${examId}/status`);
+      // Salinan lama (mis. database sekolah diulang atau siswa didaftarkan ulang) diganti.
+      if (saved!.paperId !== res.paperId) await download(nis);
       online = true;
       error = '';
       ended = res.status === 'ended';
       if (res.key) {
-        const deadline = Date.now() + Date.parse(res.endsAt) - Date.parse(res.serverNow);
-        saved = { ...saved!, key: res.key, deadline };
-        await packages.put($state.snapshot(saved));
+        saved = { ...saved!, key: res.key, deadline: Date.now() + Date.parse(res.endsAt) - Date.parse(res.serverNow) };
+      }
+      if (!stored || res.key) await store();
+      if (stored && !reported) {
+        await api('POST', `/student/exams/${examId}/ready`, {});
+        reported = true;
       }
     } catch (e) {
       const status = e instanceof ApiError ? e.status : -1;
       if (status === 0 || status >= 500) {
         online = false;
-        saved ??= await packages.get([examId, remember()]);
+        if (!saved) await load(lastStudent.get());
       } else if (status === 401) blocked = 'Sesimu sudah berakhir atau direset pengawas. Masuk lagi.';
       else if (status === 404 || status === 403) blocked = 'Sesi tidak ditemukan.';
       else error = (e as Error).message;
     }
     if (saved?.key && !ready) {
       try { ready = open($state.snapshot(saved)).questions.length; }
-      catch { error = 'Paket soal rusak. Hubungi pengawas.'; }
+      catch {
+        // Unduh ulang pada putaran berikutnya.
+        await packages.delete([examId, saved.nis]).catch(() => {});
+        saved = undefined;
+        stored = false;
+        error = 'Paket soal rusak, mengunduh ulang…';
+      }
     }
   }
 
@@ -87,7 +114,8 @@
       {#if saved}
         <h1 class="text-xl font-bold">{saved.name}</h1>
         <p class="text-sm text-slate-600">{saved.bankName} • {saved.count} soal</p>
-        <p class="font-semibold text-emerald-700">✓ Soal sudah tersimpan di perangkat</p>
+        {#if stored}<p class="font-semibold text-emerald-700">✓ Soal sudah tersimpan di perangkat</p>
+        {:else}<p class="alert">Soal belum bisa disimpan di perangkat. Jangan tutup halaman ini dan beri tahu pengawas.</p>{/if}
         {#if ready}
           <p class="font-mono text-4xl font-bold">{clock(saved.deadline! - now)}</p>
           <p class="text-sm" role="status">Ujian sudah dimulai. {ready} soal siap dikerjakan.</p>

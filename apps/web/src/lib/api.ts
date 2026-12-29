@@ -4,14 +4,16 @@ export class ApiError extends Error {
 }
 
 /** Memanggil API; melempar Error berisi pesan bahasa Indonesia dari server. */
-export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T = any>(method: string, path: string, body?: unknown, timeoutMs = 20_000): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
+    signal: AbortSignal.timeout(timeoutMs), // Wi-Fi lemah bisa membuat permintaan menggantung tanpa gagal
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => null);
   if (!res) throw new ApiError('Tidak bisa terhubung ke server. Periksa koneksi.', 0);
   const data = await res.json().catch(() => null);
+  if (res.ok && data === null) throw new ApiError('Koneksi terputus. Coba lagi.', 0);
   if (!res.ok) throw new ApiError(data?.error ?? 'Terjadi kesalahan.', res.status);
   return data as T;
 }

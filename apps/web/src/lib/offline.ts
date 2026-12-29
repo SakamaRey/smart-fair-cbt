@@ -2,7 +2,7 @@ import { gcm } from '@noble/ciphers/aes.js';
 import Dexie, { type Table } from 'dexie';
 
 export type Saved = {
-  examId: number; nis: string; name: string; bankName: string; count: number; iv: string; data: string;
+  examId: number; nis: string; name: string; bankName: string; count: number; paperId: string; iv: string; data: string;
   key?: string; deadline?: number;
 };
 export type Paper = { questions: { id: number; text: string; options: string[]; image: string | null }[] };

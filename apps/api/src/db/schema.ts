@@ -99,4 +99,5 @@ export const examParticipants = pgTable('exam_participants', {
   studentId: integer('student_id').notNull().references(() => students.id, { onDelete: 'cascade' }),
   paper: jsonb('paper').$type<Paper>().notNull(),
   joinedAt: time('joined_at').notNull().defaultNow(),
+  readyAt: time('ready_at'), // paket sudah tersimpan di perangkat
 }, (t) => [uniqueIndex('one_paper_per_student').on(t.examId, t.studentId)]);

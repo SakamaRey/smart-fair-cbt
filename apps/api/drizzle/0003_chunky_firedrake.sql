@@ -1,0 +1,1 @@
+ALTER TABLE "exam_participants" ADD COLUMN "ready_at" timestamp with time zone;

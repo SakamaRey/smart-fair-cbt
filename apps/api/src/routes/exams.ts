@@ -2,7 +2,7 @@ import { createCipheriv, randomBytes, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { banks, classes, examClasses, examParticipants, examQuestions, exams, questions, students, type Paper } from '../db/schema.ts';
 import { body, fail, id, requireStudent, requireTeacher, signedIn, str, type Config, type Env } from '../http.ts';
@@ -26,6 +26,18 @@ function shuffle<T>(list: readonly T[]): T[] {
 
 export function examRoutes(db: Db, config: Config) {
   const app = new Hono<Env>();
+  // Satu kelas mengunduh bersamaan: tiap gambar cukup dibaca dan dikodekan sekali.
+  // Nama file acak dan isinya tidak pernah berubah, jadi aman disimpan.
+  const images = new Map<string, Promise<string | null>>();
+  const dataUrl = (name: string) => {
+    let url = images.get(name);
+    if (!url) {
+      url = readFile(join(config.uploadDir, name)).then((f) => `data:image/webp;base64,${f.toString('base64')}`, () => null);
+      images.set(name, url);
+      if (images.size > 500) images.delete(images.keys().next().value!);
+    }
+    return url;
+  };
   const teacher = [signedIn(db), requireTeacher] as const;
   const student = [signedIn(db), requireStudent(db)] as const;
 
@@ -40,9 +52,11 @@ export function examRoutes(db: Db, config: Config) {
       .innerJoin(classes, eq(classes.id, examClasses.classId)).where(eq(examClasses.examId, e.id)).orderBy(asc(classes.name));
     const groups = await db.selectDistinct({ g: examQuestions.groupId }).from(examQuestions).where(eq(examQuestions.examId, e.id));
     const [{ joined }] = await db.select({ joined: count() }).from(examParticipants).where(eq(examParticipants.examId, e.id));
+    const [{ ready }] = await db.select({ ready: count() }).from(examParticipants)
+      .where(and(eq(examParticipants.examId, e.id), isNotNull(examParticipants.readyAt)));
     return {
       id: e.id, name: e.name, bankName: e.bankName, durationMin: e.durationMin, code: e.code, status: statusOf(e),
-      endsAt: e.endsAt, serverNow: new Date(), classNames: cls.map((c) => c.name), questionCount: groups.length, joined,
+      endsAt: e.endsAt, serverNow: new Date(), classNames: cls.map((c) => c.name), questionCount: groups.length, joined, ready,
       mine: e.createdBy === teacherId,
     };
   };
@@ -113,7 +127,7 @@ export function examRoutes(db: Db, config: Config) {
     if (exam.createdBy !== teacherId) fail(403, 'Hanya pembuat sesi yang bisa mengaturnya.');
     return exam;
   };
-  const transitions = { open: ['draft'], start: ['open'], end: ['open', 'running'] } as const;
+  const transitions = { open: ['draft'], start: ['open'], cancel: ['open'], end: ['running'] } as const;
   for (const [action, from] of Object.entries(transitions)) {
     app.post(`/teacher/exams/:id/${action}`, ...teacher, async (c) => {
       const exam = await own(c.req.param('id')!, c.get('session').userId);
@@ -162,31 +176,36 @@ export function examRoutes(db: Db, config: Config) {
     const [row] = await db.select().from(examParticipants).innerJoin(exams, eq(exams.id, examParticipants.examId))
       .where(and(eq(examParticipants.examId, examId), eq(examParticipants.studentId, studentId)));
     if (!row) fail(404, 'Sesi tidak ditemukan.');
-    return { exam: row.exams, paper: row.exam_participants.paper };
+    const { id: participantId, joinedAt, paper } = row.exam_participants;
+    return { exam: row.exams, paper, participantId, paperId: `${participantId}-${joinedAt.getTime()}` };
   };
 
   app.get('/student/exams/:id/package', ...student, async (c) => {
-    const { exam, paper } = await mine(c.req.param('id'), c.get('session').userId);
+    const { exam, paper, paperId } = await mine(c.req.param('id'), c.get('session').userId);
     const rows = await db.select().from(examQuestions).where(eq(examQuestions.examId, exam.id));
     const byId = new Map(rows.map((q) => [q.id, q]));
     const list = await Promise.all(paper.map(async ({ q, order }) => {
       const item = byId.get(q)!;
       // Gambar ikut di dalam paket: tersimpan offline dan tidak bisa diintip sebelum mulai.
-      const image = item.image
-        ? await readFile(join(config.uploadDir, item.image)).then((f) => `data:image/webp;base64,${f.toString('base64')}`, () => null)
-        : null;
+      const image = item.image ? await dataUrl(item.image) : null;
       return { id: q, text: item.text, options: order.map((i) => item.options[i]), image };
     }));
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', Buffer.from(exam.packageKey, 'base64'), iv);
     const data = Buffer.concat([cipher.update(JSON.stringify({ questions: list })), cipher.final(), cipher.getAuthTag()]);
-    return c.json({ name: exam.name, bankName: exam.bankName, durationMin: exam.durationMin, count: list.length, iv: iv.toString('base64'), data: data.toString('base64') });
+    return c.json({ paperId, name: exam.name, bankName: exam.bankName, durationMin: exam.durationMin, count: list.length, iv: iv.toString('base64'), data: data.toString('base64') });
+  });
+
+  app.post('/student/exams/:id/ready', ...student, async (c) => {
+    const { participantId } = await mine(c.req.param('id'), c.get('session').userId);
+    await db.update(examParticipants).set({ readyAt: new Date() }).where(eq(examParticipants.id, participantId));
+    return c.json({ ok: true });
   });
 
   app.get('/student/exams/:id/status', ...student, async (c) => {
-    const { exam } = await mine(c.req.param('id'), c.get('session').userId);
+    const { exam, paperId } = await mine(c.req.param('id'), c.get('session').userId);
     const status = statusOf(exam);
-    return c.json({ status, serverNow: new Date(), endsAt: exam.endsAt, key: status === 'running' ? exam.packageKey : undefined });
+    return c.json({ paperId, status, serverNow: new Date(), endsAt: exam.endsAt, key: status === 'running' ? exam.packageKey : undefined });
   });
 
   return app;

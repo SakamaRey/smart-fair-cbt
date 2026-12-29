@@ -35,6 +35,7 @@ test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', asy
   expect(await siswa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   await expect(page.getByText('Siswa masuk: 1 / 1')).toBeVisible();
+  await expect(page.getByText('Soal tersimpan: 1')).toBeVisible({ timeout: 10_000 });
   await page.getByRole('button', { name: 'Mulai Ujian' }).click();
   await expect(siswa.getByRole('status')).toContainText('2 soal siap', { timeout: 10_000 });
 
