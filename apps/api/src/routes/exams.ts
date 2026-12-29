@@ -224,7 +224,7 @@ export function examRoutes(db: Db, config: Config) {
       const item = byId.get(q)!;
       // Gambar ikut di dalam paket: tersimpan offline dan tidak bisa diintip sebelum mulai.
       const image = item.image ? await dataUrl(item.image) : null;
-      return { id: q, text: item.text, options: order.map((i) => item.options[i]), image };
+      return { id: q, topic: item.topic, text: item.text, options: order.map((i) => item.options[i]), image };
     }));
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', Buffer.from(exam.packageKey, 'base64'), iv);

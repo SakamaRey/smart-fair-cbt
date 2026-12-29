@@ -2,8 +2,9 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
+  import { answer, merge, pending, unsent, type Question } from '#lib/answers.ts';
   import { api, ApiError } from '#lib/api.ts';
-  import { clock } from '#lib/exam.ts';
+  import Exam from '#lib/Exam.svelte';
   import { open, packages, type Saved } from '#lib/offline.ts';
   import { lastStudent } from '#lib/pending.ts';
 
@@ -13,7 +14,9 @@
   let ended = $state(false);
   let blocked = $state('');
   let error = $state('');
-  let ready = $state(0);
+  let questions = $state.raw<Question[]>([]);
+  let sendError = $state('');
+  let sending = false;
   let now = $state(Date.now());
 
   let stored = $state(false); // benar-benar tersimpan di perangkat, bukan hanya di memori
@@ -22,7 +25,7 @@
   async function download(nis: string) {
     const pkg = await api('GET', `/student/exams/${examId}/package`, undefined, 180_000);
     saved = { ...pkg, examId, nis } as Saved;
-    ready = 0;
+    questions = [];
     reported = false;
     await store();
   }
@@ -43,9 +46,9 @@
 
   async function sync() {
     try {
-      const { nis } = await api('GET', '/student/profile');
+      const { nis, name, className } = await api('GET', '/student/profile');
       lastStudent.set(nis);
-      if (saved?.nis !== nis) { saved = undefined; stored = false; ready = 0; await load(nis); }
+      if (saved?.nis !== nis) { saved = undefined; stored = false; questions = []; await load(nis); }
       if (!saved) await download(nis);
       let res = await api('GET', `/student/exams/${examId}/status`);
       // Salinan lama (mis. database sekolah diulang atau siswa didaftarkan ulang) diganti.
@@ -53,10 +56,15 @@
       online = true;
       error = '';
       ended = res.status === 'ended';
+      const s = saved!;
+      s.student = { name, className };
       if (res.key) {
-        saved = { ...saved!, key: res.key, deadline: Date.now() + Date.parse(res.endsAt) - Date.parse(res.serverNow) };
+        s.key = res.key;
+        s.deadline = Date.now() + Date.parse(res.endsAt) - Date.parse(res.serverNow);
       }
-      if (!stored || res.key) await store();
+      merge(s, res.answers);
+      if (res.submitted) { s.submitting = s.submitted = true; s.score = res.score; }
+      await store();
       if (stored && !reported) {
         await api('POST', `/student/exams/${examId}/ready`, {});
         reported = true;
@@ -70,8 +78,8 @@
       else if (status === 404 || status === 403) blocked = 'Sesi tidak ditemukan.';
       else error = (e as Error).message;
     }
-    if (saved?.key && !ready) {
-      try { ready = open($state.snapshot(saved)).questions.length; }
+    if (saved?.key && !questions.length) {
+      try { questions = open($state.snapshot(saved)).questions; }
       catch {
         // Unduh ulang pada putaran berikutnya.
         await packages.delete([examId, saved.nis]).catch(() => {});
@@ -82,28 +90,97 @@
     }
   }
 
+  // Waktu habis atau guru mengakhiri: jawaban dikunci lalu dikumpulkan otomatis.
+  function lockIfOver() {
+    if (saved?.key && !saved.submitting && (ended || Date.now() >= saved.deadline!)) submit();
+  }
+
+  async function push() {
+    const target = saved;
+    if (!target || sending || !pending(target)) return;
+    sending = true;
+    const answers = unsent(target);
+    const submitNow = !!target.submitting;
+    try {
+      const res = await api('POST', `/student/exams/${examId}/answers`, { answers, submit: submitNow });
+      for (const a of answers) {
+        const current = target.answers![a.q];
+        if (current.rev === a.rev) current.sent = true;
+      }
+      if (res.submitted) target.submitting = target.submitted = true;
+      sendError = '';
+      if (saved === target) await store();
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : -1;
+      if (status === 0 || status >= 500) online = false;
+      else if (status === 401) blocked = 'Sesimu sudah berakhir atau direset pengawas. Jawaban tetap tersimpan di perangkat. Masuk lagi.';
+      else sendError = (e as Error).message;
+    } finally {
+      sending = false;
+    }
+  }
+
+  async function choose(q: number, patch: { c?: number; doubt?: boolean }) {
+    lockIfOver();
+    answer(saved!, q, patch);
+    await store();
+    await push();
+  }
+
+  async function submit() {
+    saved!.submitting = true;
+    await store();
+    await push();
+  }
+
+  // Selesai bila server sudah menerima; nilai diambil lewat satu putaran status lagi.
+  let finished = false;
+
   onMount(() => {
     if (!examId) { goto('/siswa'); return; }
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const loop = async () => {
+      const wasSubmitted = !!saved?.submitted;
       await sync();
-      if (!stopped && !blocked && !ended) timer = setTimeout(loop, 3000);
+      lockIfOver();
+      await push();
+      finished = wasSubmitted && online;
+      // Tanpa kunci soal tidak ada yang bisa dikirim, jadi berhenti begitu sesi selesai.
+      if (!stopped && !blocked && !finished && !(ended && !saved?.key)) timer = setTimeout(loop, 3000);
     };
     loop();
-    const tick = setInterval(() => (now = Date.now()), 1000);
+    const tick = setInterval(() => { now = Date.now(); lockIfOver(); }, 1000);
     return () => { stopped = true; clearTimeout(timer); clearInterval(tick); };
   });
 
   const timeUp = $derived(ended || (!!saved?.deadline && now >= saved.deadline));
 </script>
 
+{#if !blocked && saved && questions.length && !saved.submitting && !timeUp}
+  <Exam {saved} {questions} {online} {now} notice={sendError || error} onanswer={choose} onsubmit={submit} />
+{:else}
 <main class="flex min-h-dvh items-center justify-center p-4">
   <div class="card w-full max-w-md space-y-4 p-6 text-center">
     {#if blocked}
       <h1 class="text-xl font-bold">Tidak Bisa Melanjutkan</h1>
       <p class="alert" role="alert">{blocked}</p>
       <a class="btn-primary w-full" href="/">Kembali</a>
+    {:else if saved?.submitted}
+      <h1 class="text-xl font-bold">Ujian Berhasil Dikumpulkan</h1>
+      <p class="text-sm text-slate-600">Terima kasih, {saved.student?.name} • {saved.name}</p>
+      <p class="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Jawabanmu sudah diterima server.</p>
+      {#if saved.score}
+        <p class="text-sm text-slate-600">Nilai</p>
+        <p class="text-4xl font-bold text-primary" data-testid="nilai">{saved.score.value} / 100</p>
+        <p class="text-sm">{saved.score.correct} dari {saved.score.total} soal benar</p>
+      {/if}
+      <a class="btn-primary w-full" href="/siswa">Kembali ke Halaman Awal</a>
+    {:else if saved?.submitting}
+      <h1 class="text-xl font-bold">Mengirim Jawaban…</h1>
+      <p class="alert" role="status">Jawaban tersimpan di perangkat dan akan terkirim otomatis. Jangan tutup halaman ini.
+        {online ? '' : 'Dekati sumber Wi-Fi.'}</p>
+      {#if sendError}<p class="alert" role="alert">{sendError}</p>{/if}
     {:else if timeUp}
       <h1 class="text-xl font-bold">Waktu Ujian Habis</h1>
       <p class="text-sm text-slate-600">Sesi ini sudah selesai.</p>
@@ -116,13 +193,7 @@
         <p class="text-sm text-slate-600">{saved.bankName} • {saved.count} soal</p>
         {#if stored}<p class="font-semibold text-emerald-700">✓ Soal sudah tersimpan di perangkat</p>
         {:else}<p class="alert">Soal belum bisa disimpan di perangkat. Jangan tutup halaman ini dan beri tahu pengawas.</p>{/if}
-        {#if ready}
-          <p class="font-mono text-4xl font-bold">{clock(saved.deadline! - now)}</p>
-          <p class="text-sm" role="status">Ujian sudah dimulai. {ready} soal siap dikerjakan.</p>
-          <p class="text-xs text-slate-500">Layar pengerjaan soal dibuat di tahap berikutnya.</p>
-        {:else}
-          <p class="text-sm" role="status">Menunggu pengawas memulai ujian. Jangan tutup halaman ini.</p>
-        {/if}
+        <p class="text-sm" role="status">Menunggu pengawas memulai ujian. Jangan tutup halaman ini.</p>
       {:else}
         <p class="text-sm" role="status">{online ? 'Mengunduh soal…' : 'Soal belum terunduh. Dekati sumber Wi-Fi.'}</p>
       {/if}
@@ -130,3 +201,4 @@
     {/if}
   </div>
 </main>
+{/if}

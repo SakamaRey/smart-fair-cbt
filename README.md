@@ -4,7 +4,8 @@ Aplikasi ujian berbasis web untuk SMP. **Masih dalam pengembangan.**
 
 Sudah ada (Fase 1A-1B): bank soal per mata pelajaran (pilihan ganda, gambar, rumus, versi serupa, impor Excel), daftar/login guru, kelola kelas dan siswa (termasuk impor Excel), login siswa dengan NIS, wajib ganti sandi, kunci setelah 5 kali salah, dan satu akun satu perangkat.
 Sesi ujian (kode dan QR, lobby siswa, unduhan soal terenkripsi) juga sudah ada.
-Belum ada: layar ujian, pengawasan, dan laporan.
+Layar ujian, pengumpulan jawaban, nilai otomatis, dan unduhan nilai (CSV) juga sudah ada.
+Belum ada: pengawasan dan laporan.
 
 ## Menjalankan
 Butuh Node.js 22+, pnpm 10, dan Docker (atau PostgreSQL 16 sendiri).
@@ -40,6 +41,12 @@ Sesudah mengambil kode baru: `pnpm install && pnpm db:migrate && pnpm build`.
 Agar QR bisa dipindai HP, buka halaman guru lewat alamat IP komputer server (mis. `http://192.168.1.10:3000`), bukan `localhost`.
 
 **Offline:** soal tersimpan di perangkat sejak di lobby, tetapi saat ujian dimulai perangkat harus tersambung sebentar untuk menerima kunci pembuka. Di HTTP biasa, jangan tutup atau muat ulang halaman saat sinyal putus. Di HTTPS, halaman bisa dibuka lagi.
+
+## Pengerjaan dan nilai
+- Jawaban disimpan di perangkat setiap kali dipilih, lalu dikirim otomatis. Saat waktu habis, jawaban dikumpulkan sendiri.
+- Server menerima kiriman sampai **10 menit** sesudah ujian berakhir. Lewat dari itu, guru menekan **Izinkan susulan** (15 menit) pada nama siswa, lalu siswa membuka halaman ujiannya lagi.
+- Nilai = benar / jumlah soal × 100, dihitung di server. Guru memilih saat membuat sesi apakah siswa melihatnya.
+- Menghapus siswa tidak menghapus nilai ujiannya.
 
 ## Tes
 ```sh

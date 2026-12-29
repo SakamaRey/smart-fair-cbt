@@ -1,11 +1,18 @@
 import { gcm } from '@noble/ciphers/aes.js';
 import Dexie, { type Table } from 'dexie';
 
+export type Answer = { c: number | null; doubt: boolean; rev: number; sent: boolean };
+export type Score = { value: number; correct: number; total: number };
 export type Saved = {
   examId: number; nis: string; name: string; bankName: string; count: number; paperId: string; iv: string; data: string;
   key?: string; deadline?: number;
+  student?: { name: string; className: string };
+  answers?: Record<number, Answer>;
+  submitting?: boolean; // tombol Kumpulkan ditekan atau waktu habis: jawaban terkunci
+  submitted?: boolean; // sudah dipastikan diterima server
+  score?: Score;
 };
-export type Paper = { questions: { id: number; text: string; options: string[]; image: string | null }[] };
+export type Paper = { questions: { id: number; topic?: string; text: string; options: string[]; image: string | null }[] };
 
 const db = new Dexie('cbt') as Dexie & { packages: Table<Saved, [number, string]> };
 db.version(1).stores({ packages: '[examId+nis]' });
