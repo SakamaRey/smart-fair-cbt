@@ -68,6 +68,7 @@ export const exams = pgTable('exams', {
   status: text('status', { enum: ['draft', 'open', 'running', 'ended'] }).notNull().default('draft'),
   startedAt: time('started_at'),
   endsAt: time('ends_at'),
+  showScore: boolean('show_score').notNull().default(true),
   packageKey: text('package_key').notNull(),
   createdBy: integer('created_by').notNull().references(() => teachers.id),
   createdAt: time('created_at').notNull().defaultNow(),
@@ -93,10 +94,19 @@ export const examQuestions = pgTable('exam_questions', {
 
 export type Paper = { q: number; order: number[] }[];
 
+export type Answers = Record<string, { c: number | null; doubt: boolean; rev: number }>;
+
 export const examParticipants = pgTable('exam_participants', {
   id: serial('id').primaryKey(),
   examId: integer('exam_id').notNull().references(() => exams.id, { onDelete: 'cascade' }),
-  studentId: integer('student_id').notNull().references(() => students.id, { onDelete: 'cascade' }),
+  // Identitas disalin: catatan dan nilai tetap ada walau siswa dihapus.
+  studentId: integer('student_id').references(() => students.id, { onDelete: 'set null' }),
+  nis: text('nis').notNull().default(''),
+  name: text('name').notNull().default(''),
+  className: text('class_name').notNull().default(''),
+  answers: jsonb('answers').$type<Answers>().notNull().default({}),
+  submittedAt: time('submitted_at'),
+  lateUntil: time('late_until'), // guru mengizinkan kiriman susulan
   paper: jsonb('paper').$type<Paper>().notNull(),
   joinedAt: time('joined_at').notNull().defaultNow(),
   readyAt: time('ready_at'), // paket sudah tersimpan di perangkat
