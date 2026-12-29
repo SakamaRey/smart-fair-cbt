@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { answer, merge, pending, unsent, type Question } from '#lib/answers.ts';
   import { api, ApiError } from '#lib/api.ts';
+  import { monotonic } from '#lib/clock.ts';
   import Exam from '#lib/Exam.svelte';
   import { open, packages, type Saved } from '#lib/offline.ts';
   import { lastStudent } from '#lib/pending.ts';
@@ -17,7 +18,8 @@
   let questions = $state.raw<Question[]>([]);
   let sendError = $state('');
   let sending = false;
-  let now = $state(Date.now());
+  const time = monotonic();
+  let now = $state(time.now());
 
   let stored = $state(false); // benar-benar tersimpan di perangkat, bukan hanya di memori
   let reported = false;
@@ -32,6 +34,7 @@
 
   async function store() {
     try {
+      saved!.seen = now = time.now();
       await packages.put($state.snapshot(saved!));
       stored = true;
     } catch {
@@ -41,7 +44,7 @@
 
   async function load(nis: string) {
     const found = await packages.get([examId, nis]).catch(() => undefined);
-    if (found) { saved = found; stored = true; }
+    if (found) { time.atLeast(found.seen ?? 0); now = time.now(); saved = found; stored = true; }
   }
 
   async function sync() {
@@ -60,9 +63,11 @@
       s.student = { name, className };
       if (res.key) {
         s.key = res.key;
-        s.deadline = Date.now() + Date.parse(res.endsAt) - Date.parse(res.serverNow);
+        s.deadline = (now = time.now()) + Date.parse(res.endsAt) - Date.parse(res.serverNow);
       }
       merge(s, res.answers);
+      // Terkunci karena jam HP melompat, padahal server bilang waktunya masih ada: buka lagi.
+      if (s.auto && res.status === 'running' && !res.submitted && s.deadline! > now) s.submitting = s.auto = false;
       if (res.submitted) { s.submitting = s.submitted = true; s.score = res.score; }
       await store();
       if (stored && !reported) {
@@ -90,9 +95,16 @@
     }
   }
 
+  const hasWork = (s: Saved) => !!s.key || Object.keys(s.answers ?? {}).length > 0;
+
   // Waktu habis atau guru mengakhiri: jawaban dikunci lalu dikumpulkan otomatis.
-  function lockIfOver() {
-    if (saved?.key && !saved.submitting && (ended || Date.now() >= saved.deadline!)) submit();
+  // Hanya dipanggil sesudah sync(), supaya batas waktu dari server sudah dipakai bila tersambung.
+  async function lockIfOver() {
+    if (!saved || saved.submitting || !hasWork(saved)) return;
+    if (ended || (!!saved.deadline && time.now() >= saved.deadline)) {
+      saved.submitting = saved.auto = true;
+      await store();
+    }
   }
 
   async function push() {
@@ -121,15 +133,19 @@
   }
 
   async function choose(q: number, patch: { c?: number; doubt?: boolean }) {
-    lockIfOver();
-    answer(saved!, q, patch);
+    const at = time.now();
+    if (saved!.deadline && at >= saved!.deadline) return;
+    answer(saved!, q, patch, at);
     await store();
     await push();
   }
 
   async function submit() {
-    saved!.submitting = true;
-    await store();
+    const s = saved!;
+    // Ditulis ke perangkat dulu, baru layar berubah: muat ulang sesudahnya tidak membuka jawaban lagi.
+    await packages.put({ ...$state.snapshot(s), submitting: true, auto: false }).catch(() => (stored = false));
+    s.submitting = true;
+    s.auto = false;
     await push();
   }
 
@@ -143,14 +159,14 @@
     const loop = async () => {
       const wasSubmitted = !!saved?.submitted;
       await sync();
-      lockIfOver();
+      await lockIfOver();
       await push();
       finished = wasSubmitted && online;
       // Tanpa kunci soal tidak ada yang bisa dikirim, jadi berhenti begitu sesi selesai.
-      if (!stopped && !blocked && !finished && !(ended && !saved?.key)) timer = setTimeout(loop, 3000);
+      if (!stopped && !blocked && !finished && !(ended && !(saved && hasWork(saved)))) timer = setTimeout(loop, 3000);
     };
     loop();
-    const tick = setInterval(() => { now = Date.now(); lockIfOver(); }, 1000);
+    const tick = setInterval(() => (now = time.now()), 1000);
     return () => { stopped = true; clearTimeout(timer); clearInterval(tick); };
   });
 
@@ -158,7 +174,7 @@
 </script>
 
 {#if !blocked && saved && questions.length && !saved.submitting && !timeUp}
-  <Exam {saved} {questions} {online} {now} notice={sendError || error} onanswer={choose} onsubmit={submit} />
+  <Exam {saved} {questions} {online} {now} notice={stored ? sendError || error : 'Penyimpanan perangkat bermasalah. Jangan tutup halaman ini dan beri tahu pengawas.'} onanswer={choose} onsubmit={submit} />
 {:else}
 <main class="flex min-h-dvh items-center justify-center p-4">
   <div class="card w-full max-w-md space-y-4 p-6 text-center">

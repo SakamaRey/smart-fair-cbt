@@ -12,12 +12,13 @@ export function merge(saved: Saved, remote: Remote) {
   }
 }
 
-export function answer(saved: Saved, q: number, patch: { c?: number; doubt?: boolean }) {
+export function answer(saved: Saved, q: number, patch: { c?: number; doubt?: boolean }, at: number) {
   if (saved.submitting) return;
   const old = (saved.answers ??= {})[q] ?? { c: null, doubt: false, rev: 0, sent: true };
-  saved.answers[q] = { ...old, ...patch, rev: old.rev + 1, sent: false };
+  saved.answers[q] = { ...old, ...patch, rev: Math.max(old.rev + 1, Math.floor(at)), sent: false };
 }
 
+// `rev` memakai waktu, supaya pilihan yang lebih baru menang walau dibuat di perangkat lain.
 export const unsent = (saved: Saved) =>
   Object.entries(saved.answers ?? {}).filter(([, a]) => !a.sent)
     .map(([q, a]) => ({ q: Number(q), c: a.c, doubt: a.doubt, rev: a.rev }));

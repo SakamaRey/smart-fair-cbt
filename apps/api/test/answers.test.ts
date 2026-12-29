@@ -89,3 +89,12 @@ test('menghapus siswa tidak menghapus nilai', async () => {
   await call('DELETE', `/api/teacher/students/${studentId}`, undefined, sari);
   expect((await detail()).participants[0]).toMatchObject({ nis: '20240801', name: 'Budi', className: '8A', value: 25 });
 });
+
+test('sesudah ujian selesai peserta bisa membuka lagi lewat kode, yang bukan peserta tidak', async () => {
+  await start();
+  const code = (await detail()).code;
+  await call('POST', `/api/teacher/exams/${examId}/end`, {}, sari);
+  expect((await call('POST', '/api/student/exams/join', { code }, budi)).data).toEqual({ examId });
+  await db.execute(sql`delete from exam_participants`);
+  expect((await call('POST', '/api/student/exams/join', { code }, budi)).status).toBe(404);
+});

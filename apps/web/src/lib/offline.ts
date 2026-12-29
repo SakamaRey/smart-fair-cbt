@@ -9,6 +9,8 @@ export type Saved = {
   student?: { name: string; className: string };
   answers?: Record<number, Answer>;
   submitting?: boolean; // tombol Kumpulkan ditekan atau waktu habis: jawaban terkunci
+  auto?: boolean; // terkunci karena waktu habis, bukan karena tombol
+  seen?: number; // jam terakhir yang diketahui, supaya jam HP yang dimundurkan tidak menambah waktu
   submitted?: boolean; // sudah dipastikan diterima server
   score?: Score;
 };

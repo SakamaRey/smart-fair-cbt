@@ -128,7 +128,7 @@
 {/if}
 
 <style>
-  .watermark { position: fixed; inset: 0; z-index: 20; overflow: hidden; pointer-events: none; user-select: none; }
+  .watermark { position: fixed; inset: 0; z-index: 40; overflow: hidden; pointer-events: none; user-select: none; }
   .watermark div {
     position: absolute; inset: -50%; display: flex; flex-wrap: wrap; align-content: space-around; justify-content: space-around;
     gap: 5rem 3rem; font-size: 0.8rem; color: rgb(15 23 42 / 0.08); animation: drift 30s linear infinite alternate;

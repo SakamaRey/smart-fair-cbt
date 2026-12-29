@@ -190,6 +190,10 @@ export function examRoutes(db: Db, config: Config) {
     const code = str((await body(c)).code, 'Kode sesi', 1, 12).toUpperCase();
     const [exam] = await db.select().from(exams).where(eq(exams.code, code));
     const status = exam && statusOf(exam);
+    // Peserta lama boleh membuka lagi sesi yang sudah selesai, untuk mengirim atau melihat hasil.
+    const [taken] = exam ? await db.select({ id: examParticipants.id }).from(examParticipants)
+      .where(and(eq(examParticipants.examId, exam.id), eq(examParticipants.studentId, c.get('session').userId))) : [];
+    if (taken && exam.startedAt) return c.json({ examId: exam.id });
     if (status !== 'open' && status !== 'running') fail(404, 'Sesi tidak ditemukan atau sudah selesai. Periksa kode dari pengawas.');
     const [me] = await db.select().from(students).where(eq(students.id, c.get('session').userId));
     const [invited] = await db.select().from(examClasses)

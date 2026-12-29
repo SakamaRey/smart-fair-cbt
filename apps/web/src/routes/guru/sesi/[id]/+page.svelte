@@ -45,9 +45,13 @@
 
   function download() {
     // Awalan ' mencegah Excel menjalankan isian yang diawali tanda rumus.
-    const cell = (v: unknown) => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`;
+    const cell = (v: unknown) => {
+      const text = typeof v === 'object' && v ? (v as { raw: string }).raw : String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&");
+      return `"${text.replaceAll('"', '""')}"`;
+    };
     const rows = [['NIS', 'Nama', 'Kelas', 'Dijawab', 'Dikumpulkan', 'Benar', 'Jumlah Soal', 'Nilai'],
-      ...exam!.participants.map((p) => [p.nis, p.name, p.className, p.answered, p.submitted ? 'Ya' : 'Belum', p.correct, p.total, p.value])];
+      // Bentuk ="007" membuat Excel mempertahankan angka 0 di depan.
+      ...exam!.participants.map((p) => [/^0\d+$/.test(p.nis) ? { raw: `="${p.nis}"` } : p.nis, p.name, p.className, p.answered, p.submitted ? 'Ya' : 'Belum', p.correct, p.total, p.value])];
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.map((r) => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     a.download = `Nilai ${exam!.name.replace(/[^\p{L}\p{N} ._-]/gu, ' ')}.csv`;

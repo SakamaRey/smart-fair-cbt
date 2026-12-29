@@ -43,6 +43,15 @@ test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', asy
   await expect(siswa.getByTestId('kirim')).toHaveText('Tersimpan otomatis');
   await expect(page.getByRole('cell', { name: '1 / 2' })).toBeVisible({ timeout: 10_000 });
 
+  // Jam HP melompat maju saat tersambung: tidak boleh langsung mengumpulkan. Dimundurkan: waktu tidak bertambah.
+  await siswa.evaluate(() => { const real = Date.now; (window as any).realNow = real; Date.now = () => real() + 2 * 3600_000; });
+  await siswa.waitForTimeout(5000);
+  await expect(siswa.getByText('Soal No. 1 dari 2')).toBeVisible();
+  await siswa.evaluate(() => { const real = (window as any).realNow; Date.now = () => real() - 3 * 3600_000; });
+  await siswa.waitForTimeout(1500);
+  await expect(siswa.getByTestId('waktu')).toHaveText(/^00:/);
+  await siswa.evaluate(() => (Date.now = (window as any).realNow));
+
   // Offline: muat ulang tetap bisa mengerjakan, jawaban tersimpan.
   await siswa.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await hp.setOffline(true);

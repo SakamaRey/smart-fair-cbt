@@ -19,7 +19,7 @@
     if (fromQr) pendingCode.set(fromQr);
     try { me = await api('GET', '/student/profile'); code = fromQr ?? pendingCode.get(); }
     catch { await goto('/'); return; }
-    unfinished = await packages.filter((s) => s.nis === me!.nis && pending(s)).toArray().catch(() => []);
+    unfinished = await packages.filter((s) => s.nis === me!.nis && !s.submitted && (!!s.key || pending(s))).toArray().catch(() => []);
   });
 
   async function join(e: SubmitEvent) {
@@ -48,7 +48,7 @@
     <form class="card w-full max-w-sm space-y-4 p-6" onsubmit={join}>
       <p class="text-sm text-slate-600">{me.name} • NIS {me.nis} • Kelas {me.className}</p>
       {#each unfinished as u (u.examId)}
-        <a class="alert block font-semibold" href="/siswa/lobby?sesi={u.examId}">Jawaban "{u.name}" belum terkirim. Ketuk untuk mengirim.</a>
+        <a class="alert block font-semibold" href="/siswa/lobby?sesi={u.examId}">"{u.name}" belum dikumpulkan. Ketuk untuk membuka.</a>
       {/each}
       <h1 class="text-xl font-bold">Masukkan Kode Sesi</h1>
       <input class="input text-center font-mono text-2xl uppercase tracking-widest" bind:value={code} required maxlength="12"
