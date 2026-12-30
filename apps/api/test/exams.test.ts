@@ -102,7 +102,7 @@ test('kunci baru diberikan setelah Mulai; paket tanpa kunci jawaban dan tetap sa
   expect(Date.parse(s.endsAt) - Date.parse(s.serverNow)).toBeGreaterThan(59 * 60_000);
   const paper = decrypt(before, s.key);
   expect(paper.questions).toHaveLength(3);
-  expect(Object.keys(paper.questions[0]).sort()).toEqual(['id', 'image', 'options', 'text']);
+  expect(Object.keys(paper.questions[0]).sort()).toEqual(['id', 'image', 'options', 'text', 'topic']);
   expect([...paper.questions[0].options].sort()).toEqual(['dua', 'empat', 'satu', 'tiga']);
   expect(decrypt(await pkg(id, budi), s.key)).toEqual(paper);
 });
@@ -125,7 +125,7 @@ test('selama berlangsung siswa tidak bisa keluar; setelah waktu habis bisa, kunc
   await db.execute(sql`update exams set ends_at = now() - interval '1 second'`);
   expect((await status(id, budi)).status).toBe('ended');
   expect((await status(id, budi)).key).toBeUndefined();
-  expect((await join((await detail(id)).code, budi)).status).toBe(404);
+  expect((await join((await detail(id)).code, budi)).status).toBe(200);
   expect((await call('POST', '/api/logout', {}, budi)).status).toBe(200);
 });
 

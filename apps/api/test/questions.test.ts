@@ -105,3 +105,15 @@ test('impor: nomor baris mengikuti baris asli di Excel', async () => {
   const res = await imp([{ ...row, line: 2 }, { ...row, text: 'X', answer: '', line: 4 }], true);
   expect(res.data.errors[0].row).toBe(4);
 });
+
+test('pisahkan versi: tiap soal milik sendiri jadi nomor sendiri, milik guru lain tetap', async () => {
+  const rows = (awal: string) => [1, 2, 3].map((n) => ({ topic: 'T', text: `${awal}${n}`, a: '1', b: '2', c: '3', d: '4', answer: 'A', group: awal }));
+  const lain = await budi();
+  await call('POST', `/api/teacher/banks/${bank}/import`, { rows: rows('sari') }, sari);
+  await call('POST', `/api/teacher/banks/${bank}/import`, { rows: rows('budi') }, lain);
+  const nomor = async () => new Set((await list()).map((q: any) => q.groupId)).size;
+  expect(await nomor()).toBe(2);
+  expect((await call('POST', `/api/teacher/banks/${bank}/ungroup`, {}, sari)).data).toEqual({ changed: 3 });
+  expect(await nomor()).toBe(4);
+  expect((await call('POST', `/api/teacher/banks/${bank}/ungroup`, {}, sari)).data).toEqual({ changed: 0 });
+});

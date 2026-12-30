@@ -37,19 +37,50 @@ test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', asy
   await expect(page.getByText('Siswa masuk: 1 / 1')).toBeVisible();
   await expect(page.getByText('Soal tersimpan: 1')).toBeVisible({ timeout: 10_000 });
   await page.getByRole('button', { name: 'Mulai Ujian' }).click();
-  await expect(siswa.getByRole('status')).toContainText('2 soal siap', { timeout: 10_000 });
+  await expect(siswa.getByText('Soal No. 1 dari 2')).toBeVisible({ timeout: 10_000 });
+  expect(await siswa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await siswa.getByRole('button', { name: 'A a' }).or(siswa.getByRole('button', { name: /^[A-D] a$/ })).click();
+  await expect(siswa.getByTestId('kirim')).toHaveText('Tersimpan otomatis');
+  await expect(page.getByRole('cell', { name: '1 / 2' })).toBeVisible({ timeout: 10_000 });
 
+  // Jam HP melompat maju saat tersambung: tidak boleh langsung mengumpulkan. Dimundurkan: waktu tidak bertambah.
+  await siswa.evaluate(() => { const real = Date.now; (window as any).realNow = real; Date.now = () => real() + 2 * 3600_000; });
+  await siswa.waitForTimeout(5000);
+  await expect(siswa.getByText('Soal No. 1 dari 2')).toBeVisible();
+  await siswa.evaluate(() => { const real = (window as any).realNow; Date.now = () => real() - 3 * 3600_000; });
+  await siswa.waitForTimeout(1500);
+  await expect(siswa.getByTestId('waktu')).toHaveText(/^00:/);
+  await siswa.evaluate(() => (Date.now = (window as any).realNow));
+
+  // Offline: muat ulang tetap bisa mengerjakan, jawaban tersimpan.
   await siswa.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await hp.setOffline(true);
   await siswa.reload();
   await expect(siswa.getByTestId('koneksi')).toContainText('Offline');
-  await expect(siswa.getByRole('status')).toContainText('2 soal siap');
-  await hp.setOffline(false);
-  await expect(siswa.getByTestId('koneksi')).toHaveText('Tersambung', { timeout: 10_000 });
+  await expect(siswa.getByRole('button', { name: /^[A-D] a$/ })).toHaveAttribute('aria-pressed', 'true');
+  await siswa.getByRole('button', { name: 'Berikutnya' }).click();
+  await siswa.getByRole('button', { name: /^[A-D] b$/ }).click();
+  await siswa.getByLabel('Ragu-ragu').check();
+  await expect(siswa.getByTestId('kirim')).toContainText('menunggu');
 
-  await siswa.goto('/siswa');
+  await siswa.getByRole('button', { name: 'Navigasi Soal' }).click();
+  await siswa.getByRole('button', { name: 'Kumpulkan Ujian' }).click();
+  await siswa.getByRole('button', { name: 'Kumpulkan Sekarang' }).click();
+  await expect(siswa.getByRole('status')).toContainText('akan terkirim otomatis');
+  await siswa.reload();
+  await expect(siswa.getByRole('status')).toContainText('akan terkirim otomatis');
+  await hp.setOffline(false);
+  await expect(siswa.getByTestId('nilai')).toHaveText('50 / 100', { timeout: 15_000 });
+  await expect(page.getByRole('cell', { name: 'Dikumpulkan' })).toBeVisible({ timeout: 10_000 });
+
+  // Sudah mengumpulkan: boleh keluar walau ujian masih berlangsung.
+  await siswa.getByRole('link', { name: 'Kembali ke Halaman Awal' }).click();
   await siswa.getByRole('button', { name: 'Keluar' }).click();
-  await expect(siswa.getByRole('alert')).toContainText('Ujian sedang berlangsung');
+  await expect(siswa.getByLabel('NIS')).toBeVisible();
+
+  const unduhan = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Unduh Nilai (CSV)' }).click();
+  expect((await unduhan).suggestedFilename()).toBe('Nilai Ulangan IPS.csv');
 
   await page.getByRole('button', { name: 'Akhiri Ujian' }).click();
   await expect(page.getByTestId('status')).toHaveText('Selesai');

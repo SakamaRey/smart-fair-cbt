@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { banks, questions } from '../db/schema.ts';
 import { body, fail, id, requireTeacher, signedIn, str, type Config, type Env } from '../http.ts';
@@ -117,6 +117,16 @@ export function questionRoutes(db: Db, config: Config) {
     const [row] = await db.insert(questions)
       .values({ ...parse(b), image: await imageOf(b.image), bankId, groupId, createdBy }).returning({ id: questions.id });
     return c.json(row, 201);
+  });
+
+  // Membatalkan penggabungan versi (mis. kolom Kelompok terisi nama bab). Hanya soal milik sendiri.
+  app.post('/banks/:bankId/ungroup', ...guard, async (c) => {
+    const { id: bankId } = await bank(c.req.param('bankId'));
+    const changed = await db.update(questions).set({ groupId: sql`gen_random_uuid()` })
+      .where(and(eq(questions.bankId, bankId), eq(questions.createdBy, c.get('session').userId),
+        sql`${questions.groupId} in (select group_id from questions where bank_id = ${bankId} group by group_id having count(*) > 1)`))
+      .returning({ id: questions.id });
+    return c.json({ changed: changed.length });
   });
 
   app.post('/banks/:bankId/import', ...guard, async (c) => {

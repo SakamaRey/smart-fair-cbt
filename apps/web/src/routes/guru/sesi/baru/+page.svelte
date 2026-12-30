@@ -11,6 +11,7 @@
   let bankId = $state(0);
   let classIds = $state<number[]>([]);
   let durationMin = $state(60);
+  let showScore = $state(true);
   let mode = $state<'manual' | 'random'>('manual');
   let picked = $state<string[]>([]);
   let counts = $state<Record<string, number>>({});
@@ -44,7 +45,7 @@
       const selection = mode === 'manual'
         ? { groupIds: picked }
         : { random: topics.filter((t) => counts[t.topic]).map((t) => ({ topic: t.topic, count: counts[t.topic] })) };
-      const res = await api('POST', '/teacher/exams', { name, bankId, classIds, durationMin, ...selection });
+      const res = await api('POST', '/teacher/exams', { name, bankId, classIds, durationMin, showScore, ...selection });
       await goto(`/guru/sesi/${res.id}`);
     } catch (err) {
       error = (err as Error).message;
@@ -64,6 +65,7 @@
         <option value={0} disabled>Pilih mata pelajaran</option>
         {#each banks as b}<option value={b.id}>{b.name}</option>{/each}
       </select></label>
+    <label class="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" bind:checked={showScore} /> Tampilkan nilai ke siswa setelah mengumpulkan</label>
     <fieldset class="sm:col-span-2"><legend class="label">Kelas</legend>
       <div class="flex flex-wrap gap-3 text-sm">
         {#each classes as k}<label class="flex items-center gap-2"><input type="checkbox" value={k.id} bind:group={classIds} /> {k.name} ({k.studentCount} siswa)</label>
@@ -92,6 +94,11 @@
           <label class="flex items-center gap-3 text-sm"><span class="mr-auto">{t.topic} (tersedia {t.max})</span>
             <input class="input !w-24" type="number" min="0" max={t.max} aria-label="Jumlah soal {t.topic}" bind:value={counts[t.topic]} /></label>
         {/each}
+      {/if}
+      {#if numbers.length < questions.length}
+        <p class="rounded-[10px] border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Bank ini berisi {questions.length} soal, tetapi hanya {numbers.length} nomor karena sebagian digabung sebagai versi serupa.
+          Untuk memisahkannya, buka <a class="font-semibold underline" href="/guru/bank-soal">Bank Soal</a>.</p>
       {/if}
       {#if !numbers.length}<p class="text-sm text-slate-500">Bank ini belum berisi soal.</p>{/if}
     </div>

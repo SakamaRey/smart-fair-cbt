@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { deleteCookie, getCookie } from 'hono/cookie';
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, gt, isNull } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
 import { createSession, deleteSession, deleteSessions, readSession } from '../auth/session.ts';
 import type { Db } from '../db/client.ts';
@@ -117,7 +117,7 @@ export function authRoutes(db: Db, config: Config) {
     if (session?.role === 'student') {
       const [busy] = await db.select({ id: exams.id }).from(examParticipants)
         .innerJoin(exams, eq(exams.id, examParticipants.examId))
-        .where(and(eq(examParticipants.studentId, session.userId), eq(exams.status, 'running'), gt(exams.endsAt, new Date())));
+        .where(and(eq(examParticipants.studentId, session.userId), eq(exams.status, 'running'), gt(exams.endsAt, new Date()), isNull(examParticipants.submittedAt)));
       if (busy) fail(409, 'Ujian sedang berlangsung. Untuk pindah perangkat, minta pengawas mereset sesimu.');
     }
     if (token) await deleteSession(db, token);
