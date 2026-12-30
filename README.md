@@ -28,7 +28,7 @@ Mode pengembangan: `pnpm dev`, lalu buka http://localhost:5173.
 - **Akun terkunci:** terbuka sendiri setelah 5 menit, atau lewat "Reset Sesi".
 
 ## Bank soal
-Tiap mata pelajaran punya bank sendiri. Semua guru bisa melihatnya (termasuk kunci); hanya pembuat soal yang bisa mengubah. Impor memakai template di halaman Bank Soal. Rumus ditulis di antara tanda `$`.
+Tiap mata pelajaran punya bank sendiri. Semua guru bisa melihatnya (termasuk kunci); hanya pembuat soal yang bisa mengubah. Impor memakai template di halaman Bank Soal. Kolom `Kelompok` hanya untuk soal kembar: baris dengan isi yang sama menjadi satu nomor ujian (bisa dibatalkan lewat "Jadikan nomor terpisah"). Rumus ditulis di antara tanda `$`.
 
 Gambar tersimpan di folder `uploads/` (atau `UPLOAD_DIR`). **Cadangkan folder ini bersama database.**
 

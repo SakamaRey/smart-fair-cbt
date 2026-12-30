@@ -95,6 +95,11 @@
             <input class="input !w-24" type="number" min="0" max={t.max} aria-label="Jumlah soal {t.topic}" bind:value={counts[t.topic]} /></label>
         {/each}
       {/if}
+      {#if numbers.length < questions.length}
+        <p class="rounded-[10px] border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Bank ini berisi {questions.length} soal, tetapi hanya {numbers.length} nomor karena sebagian digabung sebagai versi serupa.
+          Untuk memisahkannya, buka <a class="font-semibold underline" href="/guru/bank-soal">Bank Soal</a>.</p>
+      {/if}
       {#if !numbers.length}<p class="text-sm text-slate-500">Bank ini belum berisi soal.</p>{/if}
     </div>
   {/if}

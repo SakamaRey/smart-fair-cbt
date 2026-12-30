@@ -25,6 +25,8 @@
   const bank = $derived(banks.find((b) => b.id === bankId));
   const topics = $derived([...new Set(questions.map((q) => q.topic))].sort());
   const versions = $derived(questions.reduce((m, q) => m.set(q.groupId, (m.get(q.groupId) ?? 0) + 1), new Map<string, number>()));
+  const numbers = $derived(versions.size);
+  const merged = $derived(questions.some((q) => q.mine && versions.get(q.groupId)! > 1));
   const shown = $derived(questions.filter((q) =>
     (!topic || q.topic === topic) && (!level || q.level === level) && `${q.text} ${q.topic}`.toLowerCase().includes(search.toLowerCase())));
 
@@ -90,13 +92,17 @@
     });
   }
 
-  const confirmImport = () => {
+  const confirmImport = (separate: boolean) => {
     const { bankId: target, rows, result } = preview!;
     run(async () => {
-      await api('POST', `/teacher/banks/${target}/import`, { rows });
+      await api('POST', `/teacher/banks/${target}/import`, { rows: separate ? rows.map((r) => ({ ...r, group: '' })) : rows });
       preview = undefined;
     }, `${result.valid} soal diimpor.`);
   };
+
+  const ungroup = () =>
+    confirm('Pisahkan semua versi serupa milikmu di bank ini? Tiap soal akan menjadi nomor ujian sendiri, termasuk soal yang memang kembar.')
+    && run(() => api('POST', `/teacher/banks/${bankId}/ungroup`, {}), 'Soal sudah dipisahkan. Buat sesi ujian baru untuk memakainya.');
 
   const remove = (q: Question) =>
     confirm('Hapus soal ini?') && run(() => api('DELETE', `/teacher/questions/${q.id}`), 'Soal dihapus.');
@@ -133,6 +139,13 @@
       <input type="file" accept=".xlsx" class="sr-only" onchange={chooseExcel} disabled={busy} /></label>
     <button class="btn-primary" onclick={() => (drawer = { mode: 'new' })}>+ Tambah Soal</button>
   </div>
+
+  {#if numbers < questions.length}
+    <div class="mb-3 flex flex-wrap items-center gap-3 rounded-[10px] border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      <p class="mr-auto"><b>{questions.length} soal = {numbers} nomor ujian.</b> Soal yang digabung sebagai versi serupa hanya keluar satu per siswa.</p>
+      {#if merged}<button class="btn-outline" onclick={ungroup} disabled={busy}>Jadikan nomor terpisah</button>{/if}
+    </div>
+  {/if}
 
   <ul class="space-y-3">
     {#each shown as q (q.id)}
