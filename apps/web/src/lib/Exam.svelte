@@ -76,7 +76,8 @@
     </div>
   </main>
 {:else}
-  <main class="mx-auto flex max-w-6xl items-start gap-6 p-4 pb-24 lg:pb-4">
+  <main class="mx-auto flex max-w-6xl select-none items-start gap-6 p-4 pb-24 lg:pb-4"
+    oncontextmenu={(e) => e.preventDefault()} oncopy={(e) => e.preventDefault()}>
     <section class="card min-w-0 flex-1 space-y-4 p-5">
       <p class="border-b border-slate-100 pb-3 text-sm font-semibold text-primary">Soal No. {index + 1} dari {questions.length}{q.topic ? ` • Topik: ${q.topic}` : ''}</p>
       <div class="text-lg"><MathText text={q.text} /></div>

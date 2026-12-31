@@ -12,6 +12,7 @@
   let classIds = $state<number[]>([]);
   let durationMin = $state(60);
   let showScore = $state(true);
+  let graceSec = $state(10);
   let mode = $state<'manual' | 'random'>('manual');
   let picked = $state<string[]>([]);
   let counts = $state<Record<string, number>>({});
@@ -45,7 +46,7 @@
       const selection = mode === 'manual'
         ? { groupIds: picked }
         : { random: topics.filter((t) => counts[t.topic]).map((t) => ({ topic: t.topic, count: counts[t.topic] })) };
-      const res = await api('POST', '/teacher/exams', { name, bankId, classIds, durationMin, showScore, ...selection });
+      const res = await api('POST', '/teacher/exams', { name, bankId, classIds, durationMin, graceSec, showScore, ...selection });
       await goto(`/guru/sesi/${res.id}`);
     } catch (err) {
       error = (err as Error).message;
@@ -65,6 +66,8 @@
         <option value={0} disabled>Pilih mata pelajaran</option>
         {#each banks as b}<option value={b.id}>{b.name}</option>{/each}
       </select></label>
+    <label class="sm:col-span-2"><span class="label">Jeda toleransi keluar layar (detik)</span>
+      <input class="input !w-32" type="number" min="5" max="60" bind:value={graceSec} required /></label>
     <label class="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" bind:checked={showScore} /> Tampilkan nilai ke siswa setelah mengumpulkan</label>
     <fieldset class="sm:col-span-2"><legend class="label">Kelas</legend>
       <div class="flex flex-wrap gap-3 text-sm">

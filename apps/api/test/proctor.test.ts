@@ -47,7 +47,9 @@ test('kejadian hanya dicatat setelah Mulai, tidak dobel, dan isian ngawur ditola
   for (const bad of [{ ...e, seconds: -1 }, { ...e, seconds: 'x' }, { ...e, id: '' }, { ...e, ago: -5 }])
     expect((await send([bad])).status).toBe(400);
   await send([e]);
-  await send([e]);
+  await send([{ ...e, seconds: 25 }]);
+  await send([{ ...e, seconds: 40 }]);
+  await send([{ ...e, seconds: 3 }]);
   const d = await detail();
   expect(d.graceSec).toBe(20);
   expect(d.participants[0].events).toHaveLength(1);

@@ -5,7 +5,8 @@ Aplikasi ujian berbasis web untuk SMP. **Masih dalam pengembangan.**
 Sudah ada (Fase 1A-1B): bank soal per mata pelajaran (pilihan ganda, gambar, rumus, versi serupa, impor Excel), daftar/login guru, kelola kelas dan siswa (termasuk impor Excel), login siswa dengan NIS, wajib ganti sandi, kunci setelah 5 kali salah, dan satu akun satu perangkat.
 Sesi ujian (kode dan QR, lobby siswa, unduhan soal terenkripsi) juga sudah ada.
 Layar ujian, pengumpulan jawaban, nilai otomatis, dan unduhan nilai (CSV) juga sudah ada.
-Belum ada: pengawasan dan laporan.
+Pengawasan (catatan keluar layar dan pantauan pengawas) juga sudah ada.
+Belum ada: laporan diagnostik.
 
 ## Menjalankan
 Butuh Node.js 22+, pnpm 10, dan Docker (atau PostgreSQL 16 sendiri).
@@ -47,6 +48,12 @@ Agar QR bisa dipindai HP, buka halaman guru lewat alamat IP komputer server (mis
 - Server menerima kiriman sampai **10 menit** sesudah ujian berakhir. Lewat dari itu, guru menekan **Izinkan susulan** (15 menit) pada nama siswa, lalu siswa membuka halaman ujiannya lagi.
 - Nilai = benar / jumlah soal × 100, dihitung di server. Guru memilih saat membuat sesi apakah siswa melihatnya.
 - Menghapus siswa tidak menghapus nilai ujiannya.
+
+## Pengawasan
+- Pindah aplikasi atau tab saat ujian dicatat. Tidak ada auto-submit. Keluar kurang dari 2 detik diabaikan.
+- Jeda toleransi diatur per sesi (bawaan 10 detik). Dua kali keluar singkat tidak mengurangi skor.
+- Pembuat sesi melihat skor **Aman / Perlu Dicek / Risiko Tinggi**, riwayat, serta tombol **Tandai Aman** dan **Kirim Peringatan**.
+- Mengunci layar HP atau menerima telepon juga tercatat. Browser tidak bisa mencegah screenshot, split screen, atau HP kedua, jadi skor hanya petunjuk, bukan bukti.
 
 ## Tes
 ```sh

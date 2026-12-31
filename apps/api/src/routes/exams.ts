@@ -295,8 +295,13 @@ export function examRoutes(db: Db, config: Config) {
     });
     await db.transaction(async (tx) => {
       const [p] = await tx.select().from(examParticipants).where(eq(examParticipants.id, participantId)).for('update');
-      const known = new Set(p.events.map((e) => e.id));
-      const events = [...p.events, ...incoming.filter((e) => !known.has(e.id) && known.add(e.id))].slice(0, MAX_EVENTS);
+      // Id yang sama = kejadian yang sama, dikirim lagi setelah siswa kembali dengan durasi lebih panjang.
+      const byId = new Map(p.events.map((e) => [e.id, e]));
+      for (const e of incoming) {
+        const old = byId.get(e.id);
+        byId.set(e.id, old ? { ...old, seconds: Math.max(old.seconds, e.seconds) } : e);
+      }
+      const events = [...byId.values()].slice(0, MAX_EVENTS);
       await tx.update(examParticipants).set({ events }).where(eq(examParticipants.id, participantId));
     });
     return c.json({ ok: true });

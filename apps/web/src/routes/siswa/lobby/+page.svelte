@@ -1,11 +1,13 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { answer, merge, pending, unsent, type Question } from '#lib/answers.ts';
   import { api, ApiError } from '#lib/api.ts';
   import { monotonic } from '#lib/clock.ts';
   import Exam from '#lib/Exam.svelte';
+  import { watchFocus } from '#lib/focus.ts';
+  import FocusWarning from '#lib/FocusWarning.svelte';
   import { open, packages, type Saved } from '#lib/offline.ts';
   import { lastStudent } from '#lib/pending.ts';
 
@@ -23,6 +25,62 @@
 
   let stored = $state(false); // benar-benar tersimpan di perangkat, bukan hanya di memori
   let reported = false;
+
+  let graceSec = $state(10);
+  let warnedAt = $state<string | null>(null);
+  let away = $state<{ id: string; since: number }>(); // sedang di luar layar ujian
+  let returned = $state<number>(); // lama keluar terakhir, untuk ditampilkan sekali
+  let graceTimer: ReturnType<typeof setTimeout>;
+  const awayKey = () => `left:${examId}:${saved?.nis}`;
+
+  // Disimpan juga di localStorage (sinkron), supaya tetap tercatat bila halaman ditutup saat di luar.
+  function leave() {
+    if (away || !saved) return;
+    away = { id: Math.random().toString(36).slice(2) + Date.now().toString(36), since: Date.now() };
+    localStorage.setItem(awayKey(), JSON.stringify(away));
+    // Lewat jeda toleransi langsung dicatat, tidak menunggu siswa kembali.
+    graceTimer = setTimeout(record, graceSec * 1000 + 500);
+  }
+
+  async function record() {
+    if (!away || !saved) return;
+    const seconds = Math.round((Date.now() - away.since) / 1000);
+    if (seconds < 2) return; // sentuhan tak sengaja
+    const events = (saved.events ??= []);
+    const found = events.find((e) => e.id === away!.id);
+    if (found) Object.assign(found, { seconds, sent: false });
+    else events.push({ id: away.id, at: away.since, seconds, sent: false });
+    await store();
+    await pushEvents();
+  }
+
+  function back() {
+    if (!away) return;
+    clearTimeout(graceTimer);
+    const seconds = Math.round((Date.now() - away.since) / 1000);
+    record();
+    away = undefined;
+    localStorage.removeItem(awayKey());
+    if (seconds >= 2) returned = seconds;
+  }
+
+  const unsentEvents = () => saved?.events?.filter((e) => !e.sent) ?? [];
+
+  async function pushEvents() {
+    const target = saved;
+    const list = unsentEvents().map((e) => ({ id: e.id, ago: Math.max(0, Date.now() - e.at), seconds: e.seconds }));
+    if (!target || !list.length) return;
+    try {
+      await api('POST', `/student/exams/${examId}/events`, { events: list });
+      for (const sent of list) {
+        const e = target.events!.find((x) => x.id === sent.id)!;
+        if (e.seconds === sent.seconds) e.sent = true;
+      }
+      if (saved === target) await store();
+    } catch {
+      // tetap di perangkat, dicoba lagi pada putaran berikutnya
+    }
+  }
 
   async function download(nis: string) {
     const pkg = await api('GET', `/student/exams/${examId}/package`, undefined, 180_000);
@@ -59,6 +117,8 @@
       online = true;
       error = '';
       ended = res.status === 'ended';
+      graceSec = res.graceSec;
+      warnedAt = res.warnedAt;
       const s = saved!;
       s.student = { name, className };
       if (res.key) {
@@ -102,6 +162,7 @@
   async function lockIfOver() {
     if (!saved || saved.submitting || !hasWork(saved)) return;
     if (ended || (!!saved.deadline && time.now() >= saved.deadline)) {
+      back(); // masih di luar saat waktu habis: tetap dicatat
       saved.submitting = saved.auto = true;
       await store();
     }
@@ -149,6 +210,17 @@
     await push();
   }
 
+  // Pengawasan hanya aktif selama layar soal tampil.
+  const active = $derived(!blocked && !!saved && !!questions.length && !saved.submitting && !(ended || (!!saved.deadline && now >= saved.deadline)));
+  $effect(() => {
+    if (!active) return;
+    return untrack(() => {
+      const left = localStorage.getItem(awayKey()); // halaman ditutup atau dimuat ulang saat di luar
+      if (left) { away = JSON.parse(left); back(); }
+      return watchFocus(leave, back);
+    });
+  });
+
   // Selesai bila server sudah menerima; nilai diambil lewat satu putaran status lagi.
   let finished = false;
 
@@ -160,20 +232,26 @@
       const wasSubmitted = !!saved?.submitted;
       await sync();
       await lockIfOver();
+      await pushEvents();
       await push();
-      finished = wasSubmitted && online;
+      finished = wasSubmitted && online && !unsentEvents().length;
       // Tanpa kunci soal tidak ada yang bisa dikirim, jadi berhenti begitu sesi selesai.
       if (!stopped && !blocked && !finished && !(ended && !(saved && hasWork(saved)))) timer = setTimeout(loop, 3000);
     };
     loop();
     const tick = setInterval(() => (now = time.now()), 1000);
-    return () => { stopped = true; clearTimeout(timer); clearInterval(tick); };
+    return () => {
+      if (active) leave(); // pindah halaman di tengah ujian; waktu habis bukan "keluar"
+      stopped = true; clearTimeout(timer); clearInterval(tick);
+    };
   });
 
   const timeUp = $derived(ended || (!!saved?.deadline && now >= saved.deadline));
 </script>
 
-{#if !blocked && saved && questions.length && !saved.submitting && !timeUp}
+{#if active && saved}
+  <FocusWarning {away} {returned} {graceSec} {now} count={(saved.events?.length ?? 0)} onclose={() => (returned = undefined)}
+    warning={warnedAt && warnedAt !== saved.warnAck ? warnedAt : ''} onack={() => { saved!.warnAck = warnedAt!; store(); }} />
   <Exam {saved} {questions} {online} {now} notice={stored ? sendError || error : 'Penyimpanan perangkat bermasalah. Jangan tutup halaman ini dan beri tahu pengawas.'} onanswer={choose} onsubmit={submit} />
 {:else}
 <main class="flex min-h-dvh items-center justify-center p-4">

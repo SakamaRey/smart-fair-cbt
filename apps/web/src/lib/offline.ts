@@ -3,6 +3,7 @@ import Dexie, { type Table } from 'dexie';
 
 export type Answer = { c: number | null; doubt: boolean; rev: number; sent: boolean };
 export type Score = { value: number; correct: number; total: number };
+export type Leave = { id: string; at: number; seconds: number; sent: boolean };
 export type Saved = {
   examId: number; nis: string; name: string; bankName: string; count: number; paperId: string; iv: string; data: string;
   key?: string; deadline?: number;
@@ -11,6 +12,8 @@ export type Saved = {
   submitting?: boolean; // tombol Kumpulkan ditekan atau waktu habis: jawaban terkunci
   auto?: boolean; // terkunci karena waktu habis, bukan karena tombol
   seen?: number; // jam terakhir yang diketahui, supaya jam HP yang dimundurkan tidak menambah waktu
+  events?: Leave[]; // keluar dari layar ujian
+  warnAck?: string; // peringatan pengawas yang sudah dibaca
   submitted?: boolean; // sudah dipastikan diterima server
   score?: Score;
 };

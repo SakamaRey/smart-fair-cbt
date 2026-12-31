@@ -5,8 +5,8 @@
   import QRCode from 'qrcode';
   import { api } from '#lib/api.ts';
   import { clock, STATUS, type Exam } from '#lib/exam.ts';
+  import Monitor, { type Participant } from '#lib/Monitor.svelte';
 
-  type Participant = { id: number; nis: string; name: string; className: string; answered: number; submitted: boolean; value?: number; correct?: number; total?: number };
   type Detail = Exam & { invited: number; participants: Participant[] };
   let exam = $state<Detail>();
   let qr = $state('');
@@ -38,8 +38,12 @@
     catch (e) { error = (e as Error).message; }
     finally { busy = false; }
   }
-  async function allowLate(p: Participant) {
-    try { await api('POST', `/teacher/exams/${id}/participants/${p.id}/late`, {}); error = ''; alert(`${p.name} boleh mengirim susulan selama 15 menit. Minta siswa membuka kembali halaman ujiannya.`); }
+  const DONE = {
+    safe: 'ditandai aman.', warn: 'akan melihat peringatan.',
+    late: 'boleh mengirim susulan selama 15 menit. Minta siswa membuka kembali halaman ujiannya.',
+  };
+  async function onaction(p: Participant, action: keyof typeof DONE) {
+    try { await api('POST', `/teacher/exams/${id}/participants/${p.id}/${action}`, {}); await refresh(); alert(`${p.name} ${DONE[action]}`); }
     catch (e) { error = (e as Error).message; }
   }
 
@@ -101,20 +105,8 @@
         <p class="mr-auto font-bold">Siswa masuk: {exam.joined} / {exam.invited} <span class="ml-3 text-emerald-700">Soal tersimpan: {exam.ready}</span></p>
         {#if exam.mine && (exam.status === 'running' || exam.status === 'ended')}<button class="btn-outline" onclick={download}>Unduh Nilai (CSV)</button>{/if}
       </div>
-      <table class="w-full text-left text-sm">
-        <thead class="text-xs text-slate-500"><tr><th class="px-4 py-2">NIS</th><th class="px-4 py-2">Nama</th><th class="px-4 py-2">Kelas</th><th class="px-4 py-2">Dijawab</th><th class="px-4 py-2">Status</th><th class="px-4 py-2">Nilai</th></tr></thead>
-        <tbody>
-          {#each exam.participants as p (p.id)}
-            <tr class="border-t border-slate-100">
-              <td class="px-4 py-2 tabular-nums">{p.nis}</td><td class="px-4 py-2 font-semibold">{p.name}</td><td class="px-4 py-2">{p.className}</td>
-              <td class="px-4 py-2 tabular-nums">{p.answered} / {exam.questionCount}</td>
-              <td class="px-4 py-2">{p.submitted ? 'Dikumpulkan' : 'Belum'}
-                {#if exam.mine && !p.submitted && exam.status === 'ended'}<button class="ml-2 font-semibold text-primary underline" onclick={() => allowLate(p)}>Izinkan susulan</button>{/if}</td>
-              <td class="px-4 py-2 font-bold tabular-nums">{p.value ?? '-'}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+      <Monitor participants={exam.participants} questionCount={exam.questionCount} graceSec={exam.graceSec}
+        ended={exam.status === 'ended'} mine={exam.mine} {onaction} />
     </div>
   </div>
 {/if}

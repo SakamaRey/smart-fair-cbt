@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', async ({ page, browser }) => {
+  test.setTimeout(90_000);
   page.on('dialog', (d) => d.accept());
   await page.goto('/');
   const api = async (path: string, data: object) => (await page.request.post(`/api${path}`, { data })).json();
@@ -15,6 +16,7 @@ test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', asy
   await page.getByLabel('Bank Soal').selectOption({ label: 'IPS' });
   await page.getByLabel(/7Z/).check();
   await page.getByRole('button', { name: 'Pilih semua' }).click();
+  await page.getByLabel('Jeda toleransi').fill('5');
   await page.getByRole('button', { name: 'Simpan Sesi' }).click();
   await page.getByRole('button', { name: 'Buka Lobby' }).click();
   await expect(page.getByTestId('status')).toHaveText('Lobby dibuka');
@@ -42,6 +44,29 @@ test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', asy
   await siswa.getByRole('button', { name: 'A a' }).or(siswa.getByRole('button', { name: /^[A-D] a$/ })).click();
   await expect(siswa.getByTestId('kirim')).toHaveText('Tersimpan otomatis');
   await expect(page.getByRole('cell', { name: '1 / 2' })).toBeVisible({ timeout: 10_000 });
+
+  // Keluar layar lebih lama dari toleransi: siswa diperingatkan, pengawas melihat catatannya.
+  const tampak = (state: string) => siswa.evaluate((s) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  await tampak('hidden');
+  const dialog = siswa.getByRole('alertdialog');
+  await expect(dialog).toContainText('detik');
+  await siswa.waitForTimeout(6500);
+  await tampak('visible');
+  await expect(dialog).toContainText('Melewati jeda toleransi');
+  await siswa.getByRole('button', { name: 'Kembali ke Ujian' }).click();
+  await expect(page.getByRole('cell', { name: '88 • Perlu Dicek' })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Citra' }).click();
+  await expect(page.getByLabel('Rincian siswa')).toContainText('lewat toleransi');
+  await page.screenshot({ path: '/tmp/monitor.png' });
+  await page.getByRole('button', { name: 'Kirim Peringatan' }).click();
+  await expect(dialog).toContainText('Peringatan dari Pengawas', { timeout: 10_000 });
+  await siswa.screenshot({ path: '/tmp/warn.png' });
+  await siswa.getByRole('button', { name: 'Mengerti' }).click();
+  await page.getByRole('button', { name: 'Tandai Aman' }).click();
+  await expect(page.getByRole('cell', { name: '100 • Aman' })).toBeVisible();
 
   // Jam HP melompat maju saat tersambung: tidak boleh langsung mengumpulkan. Dimundurkan: waktu tidak bertambah.
   await siswa.evaluate(() => { const real = Date.now; (window as any).realNow = real; Date.now = () => real() + 2 * 3600_000; });
