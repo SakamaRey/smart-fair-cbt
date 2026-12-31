@@ -79,3 +79,14 @@ test('status koneksi dan perangkat terlihat; guru lain tidak melihat catatan dan
   expect((await act('warn', lain)).status).toBe(403);
   expect((await status()).graceSec).toBe(20);
 });
+
+test('waktu sesudah ujian berakhir tidak dihitung; kejadian yang memanjang dinilai lagi', async () => {
+  await start();
+  await db.execute(sql`update exams set started_at = now() - interval '30 minutes', ends_at = now() - interval '60 seconds'`);
+  await send([{ id: 'habis', ago: 75_000, seconds: 900 }, { id: 'sesudah', ago: 10_000, seconds: 10 }]);
+  expect((await detail()).participants[0].events).toMatchObject([{ id: 'habis', seconds: 15 }]);
+  await act('safe');
+  await db.execute(sql`update exams set ends_at = now() + interval '10 minutes'`);
+  await send([{ id: 'habis', ago: 75_000, seconds: 70 }]);
+  expect((await detail()).participants[0].integrity.leaves).toBe(1);
+});

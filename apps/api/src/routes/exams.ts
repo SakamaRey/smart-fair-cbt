@@ -291,15 +291,19 @@ export function examRoutes(db: Db, config: Config) {
         && Number.isFinite(ago) && (ago as number) >= 0 && Number.isFinite(seconds) && (seconds as number) >= 0;
       if (!ok) fail(400, 'Data kejadian tidak valid.');
       const at = Math.max(+exam.startedAt!, now - (ago as number));
-      return { id: key as string, at: new Date(at).toISOString(), received: new Date(now).toISOString(), seconds: Math.round(Math.min(seconds as number, 86_400)) };
-    });
+      // Waktu sesudah ujian berakhir bukan pelanggaran.
+      const max = Math.max(0, (+exam.endsAt! - at) / 1000);
+      return { id: key as string, at: new Date(at).toISOString(), received: new Date(now).toISOString(), seconds: Math.round(Math.min(seconds as number, max)) };
+    }).filter((e) => e.seconds >= 2);
     await db.transaction(async (tx) => {
       const [p] = await tx.select().from(examParticipants).where(eq(examParticipants.id, participantId)).for('update');
       // Id yang sama = kejadian yang sama, dikirim lagi setelah siswa kembali dengan durasi lebih panjang.
       const byId = new Map(p.events.map((e) => [e.id, e]));
       for (const e of incoming) {
         const old = byId.get(e.id);
-        byId.set(e.id, old ? { ...old, seconds: Math.max(old.seconds, e.seconds) } : e);
+        // Memanjang sesudah "Tandai Aman" berarti ada yang belum dilihat pengawas.
+        if (!old) byId.set(e.id, e);
+        else if (e.seconds > old.seconds) byId.set(e.id, { ...old, seconds: e.seconds, received: e.received });
       }
       const events = [...byId.values()].slice(0, MAX_EVENTS);
       await tx.update(examParticipants).set({ events }).where(eq(examParticipants.id, participantId));

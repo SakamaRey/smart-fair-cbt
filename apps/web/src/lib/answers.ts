@@ -5,7 +5,8 @@ type Remote = Record<string, { c: number | null; doubt: boolean; rev: number }>;
 
 /** Jawaban server (mis. dari perangkat lama) hanya menang bila revisinya lebih baru. */
 export function merge(saved: Saved, remote: Remote) {
-  const answers = (saved.answers ??= {});
+  saved.answers ??= {};
+  const answers = saved.answers; // dibaca ulang: hasil `??=` bukan proxy reaktif
   for (const [q, a] of Object.entries(remote)) {
     const mine = answers[Number(q)];
     if (!mine || a.rev > mine.rev) answers[Number(q)] = { ...a, sent: true };

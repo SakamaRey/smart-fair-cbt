@@ -28,58 +28,85 @@
 
   let graceSec = $state(10);
   let warnedAt = $state<string | null>(null);
-  let away = $state<{ id: string; since: number }>(); // sedang di luar layar ujian
+  type Away = { id: string; since: number; mono: number; unloading?: boolean };
+  let away = $state<Away>(); // sedang di luar layar ujian
   let returned = $state<number>(); // lama keluar terakhir, untuk ditampilkan sekali
   let graceTimer: ReturnType<typeof setTimeout>;
+  let recovered = false;
+  let destroyed = false; // halaman yang sudah ditutup tidak boleh menimpa data di perangkat
+  const opened = Date.now();
   const awayKey = () => `left:${examId}:${saved?.nis}`;
 
   // Disimpan juga di localStorage (sinkron), supaya tetap tercatat bila halaman ditutup saat di luar.
-  function leave() {
+  function leave(unloading = false) {
     if (away || !saved) return;
-    away = { id: Math.random().toString(36).slice(2) + Date.now().toString(36), since: Date.now() };
+    away = { id: Math.random().toString(36).slice(2) + Date.now().toString(36), since: Date.now(), mono: time.now(), unloading };
     localStorage.setItem(awayKey(), JSON.stringify(away));
     // Lewat jeda toleransi langsung dicatat, tidak menunggu siswa kembali.
-    graceTimer = setTimeout(record, graceSec * 1000 + 500);
+    if (!destroyed) graceTimer = setTimeout(record, graceSec * 1000 + 500);
   }
 
-  async function record() {
-    if (!away || !saved) return;
-    const seconds = Math.round((Date.now() - away.since) / 1000);
-    if (seconds < 2) return; // sentuhan tak sengaja
-    const events = (saved.events ??= []);
-    const found = events.find((e) => e.id === away!.id);
+  const awayFor = () => Math.round((time.now() - away!.mono) / 1000);
+
+  async function addEvent(id: string, at: number, seconds: number) {
+    if (!saved || seconds < 2) return; // sentuhan tak sengaja
+    saved.events ??= [];
+    const events = saved.events; // dibaca ulang: hasil `??=` bukan proxy reaktif
+    const found = events.find((e) => e.id === id);
     if (found) Object.assign(found, { seconds, sent: false });
-    else events.push({ id: away.id, at: away.since, seconds, sent: false });
+    else events.push({ id, at, seconds, sent: false });
     await store();
     await pushEvents();
+  }
+
+  function record() {
+    if (away) addEvent(away.id, away.since, awayFor());
   }
 
   function back() {
     if (!away) return;
     clearTimeout(graceTimer);
-    const seconds = Math.round((Date.now() - away.since) / 1000);
+    const seconds = awayFor();
     record();
     away = undefined;
     localStorage.removeItem(awayKey());
     if (seconds >= 2) returned = seconds;
   }
 
+  // Halaman ditutup atau dimuat ulang saat di luar layar ujian.
+  function recover() {
+    if (recovered || !saved?.key) return;
+    recovered = true;
+    const text = localStorage.getItem(awayKey());
+    if (!text || saved.submitted) return;
+    localStorage.removeItem(awayKey());
+    const left: Away = JSON.parse(text);
+    const reload = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type === 'reload';
+    if (left.unloading && reload) return; // memuat ulang bukan keluar
+    // Dihitung sampai halaman dibuka lagi, bukan sampai soal tampil (jaringan lambat bukan salah siswa).
+    const seconds = Math.round((opened - left.since) / 1000);
+    if (seconds >= 2) returned = seconds;
+    addEvent(left.id, left.since, seconds);
+  }
+
   const unsentEvents = () => saved?.events?.filter((e) => !e.sent) ?? [];
 
   async function pushEvents() {
     const target = saved;
-    const list = unsentEvents().map((e) => ({ id: e.id, ago: Math.max(0, Date.now() - e.at), seconds: e.seconds }));
-    if (!target || !list.length) return;
+    const list = unsentEvents().slice(0, 500).map((e) => ({ id: e.id, ago: Math.max(0, Date.now() - e.at), seconds: e.seconds }));
+    if (!target || destroyed || !list.length) return;
     try {
       await api('POST', `/student/exams/${examId}/events`, { events: list });
-      for (const sent of list) {
-        const e = target.events!.find((x) => x.id === sent.id)!;
-        if (e.seconds === sent.seconds) e.sent = true;
-      }
-      if (saved === target) await store();
-    } catch {
-      // tetap di perangkat, dicoba lagi pada putaran berikutnya
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0;
+      // Ditolak server (bukan gangguan jaringan atau sesi): mengulang tidak akan membantu.
+      if (status !== 400 && status !== 404) return;
     }
+    for (const sent of list) {
+      const e = target.events!.find((x) => x.id === sent.id)!;
+      if (e.seconds === sent.seconds) e.sent = true;
+    }
+    if (saved === target) await store();
   }
 
   async function download(nis: string) {
@@ -91,6 +118,7 @@
   }
 
   async function store() {
+    if (destroyed) return;
     try {
       saved!.seen = now = time.now();
       await packages.put($state.snapshot(saved!));
@@ -215,8 +243,7 @@
   $effect(() => {
     if (!active) return;
     return untrack(() => {
-      const left = localStorage.getItem(awayKey()); // halaman ditutup atau dimuat ulang saat di luar
-      if (left) { away = JSON.parse(left); back(); }
+      recover();
       return watchFocus(leave, back);
     });
   });
@@ -231,9 +258,10 @@
     const loop = async () => {
       const wasSubmitted = !!saved?.submitted;
       await sync();
+      recover();
       await lockIfOver();
-      await pushEvents();
       await push();
+      await pushEvents();
       finished = wasSubmitted && online && !unsentEvents().length;
       // Tanpa kunci soal tidak ada yang bisa dikirim, jadi berhenti begitu sesi selesai.
       if (!stopped && !blocked && !finished && !(ended && !(saved && hasWork(saved)))) timer = setTimeout(loop, 3000);
@@ -241,6 +269,8 @@
     loop();
     const tick = setInterval(() => (now = time.now()), 1000);
     return () => {
+      destroyed = true;
+      clearTimeout(graceTimer);
       if (active) leave(); // pindah halaman di tengah ujian; waktu habis bukan "keluar"
       stopped = true; clearTimeout(timer); clearInterval(tick);
     };

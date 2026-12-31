@@ -45,6 +45,11 @@ test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', asy
   await expect(siswa.getByTestId('kirim')).toHaveText('Tersimpan otomatis');
   await expect(page.getByRole('cell', { name: '1 / 2' })).toBeVisible({ timeout: 10_000 });
 
+  // Memuat ulang bukan keluar. Back lalu maju lagi tidak boleh menghapus jawaban atau menambah catatan.
+  await siswa.reload();
+  await expect(siswa.getByText('Soal No. 1 dari 2')).toBeVisible();
+  await expect(siswa.getByRole('alertdialog')).toHaveCount(0);
+
   // Keluar layar lebih lama dari toleransi: siswa diperingatkan, pengawas melihat catatannya.
   const tampak = (state: string) => siswa.evaluate((s) => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
@@ -53,7 +58,7 @@ test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', asy
   await tampak('hidden');
   const dialog = siswa.getByRole('alertdialog');
   await expect(dialog).toContainText('detik');
-  await siswa.waitForTimeout(6500);
+  await expect(page.getByRole('cell', { name: '88 • Perlu Dicek' })).toBeVisible({ timeout: 15_000 });
   await tampak('visible');
   await expect(dialog).toContainText('Melewati jeda toleransi');
   await siswa.getByRole('button', { name: 'Kembali ke Ujian' }).click();
@@ -67,6 +72,26 @@ test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', asy
   await siswa.getByRole('button', { name: 'Mengerti' }).click();
   await page.getByRole('button', { name: 'Tandai Aman' }).click();
   await expect(page.getByRole('cell', { name: '100 • Aman' })).toBeVisible();
+
+  // Back lalu maju, kemudian offline: timer halaman lama tidak boleh menimpa jawaban baru.
+  await siswa.goBack();
+  await expect(siswa.getByLabel('Kode sesi')).toBeVisible();
+  await siswa.goForward();
+  await expect(siswa.getByText('Soal No. 1 dari 2')).toBeVisible();
+  await hp.setOffline(true);
+  await siswa.getByRole('button', { name: /^[A-D] c$/ }).click();
+  await siswa.waitForTimeout(7000);
+  const tersimpan = () => siswa.evaluate(() => new Promise<number[]>((done) => {
+    indexedDB.open('cbt').onsuccess = (open) => {
+      const all = (open.target as IDBOpenDBRequest).result.transaction('packages').objectStore('packages').getAll();
+      all.onsuccess = () => done(Object.values(all.result.at(-1).answers as Record<string, { c: number; sent: boolean }>).filter((a) => !a.sent).map((a) => a.c));
+    };
+  }));
+  expect(await tersimpan()).toHaveLength(1);
+  await hp.setOffline(false);
+  await expect(siswa.getByTestId('kirim')).toHaveText('Tersimpan otomatis', { timeout: 10_000 });
+  await siswa.getByRole('button', { name: /^[A-D] a$/ }).click();
+  await expect(siswa.getByTestId('kirim')).toHaveText('Tersimpan otomatis');
 
   // Jam HP melompat maju saat tersambung: tidak boleh langsung mengumpulkan. Dimundurkan: waktu tidak bertambah.
   await siswa.evaluate(() => { const real = Date.now; (window as any).realNow = real; Date.now = () => real() + 2 * 3600_000; });
