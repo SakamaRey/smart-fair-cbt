@@ -1,7 +1,8 @@
+import { sql } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
 import { assess } from '../src/integrity.ts';
 import { addStudent, call, guru, studentLogin, teacherCookie } from './helpers.ts';
-import { resetDb } from './setup.ts';
+import { db, resetDb } from './setup.ts';
 
 const ev = (seconds: number, received = '2026-01-01T00:00:00Z') => ({ id: String(Math.random()), at: received, received, seconds });
 
@@ -42,6 +43,7 @@ test('kejadian hanya dicatat setelah Mulai, tidak dobel, dan isian ngawur ditola
   const e = { id: 'a1', ago: 60_000, seconds: 40 };
   expect((await send([e])).status).toBe(409);
   await start();
+  await db.execute(sql`update exams set started_at = now() - interval '5 minutes'`);
   for (const bad of [{ ...e, seconds: -1 }, { ...e, seconds: 'x' }, { ...e, id: '' }, { ...e, ago: -5 }])
     expect((await send([bad])).status).toBe(400);
   await send([e]);
