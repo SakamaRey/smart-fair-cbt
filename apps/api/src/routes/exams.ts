@@ -1,3 +1,4 @@
+import { assess, deviceName } from '../integrity.ts';
 import { createCipheriv, randomBytes, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,6 +12,8 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // tanpa 0/O, 1/I/L
 const MAX_QUESTIONS = 100;
 const LATE_MINUTES = 10; // jaringan putus: kiriman masih diterima sesudah ujian berakhir
 const EXTRA_MINUTES = 15; // izin susulan dari guru
+const MAX_EVENTS = 500;
+const ONLINE_MS = 15_000;
 type Exam = typeof exams.$inferSelect;
 
 /** "Berlangsung" berakhir sendiri saat waktunya habis; jam server yang dipakai. */
@@ -73,7 +76,7 @@ export function examRoutes(db: Db, config: Config) {
     const [{ ready }] = await db.select({ ready: count() }).from(examParticipants)
       .where(and(eq(examParticipants.examId, e.id), isNotNull(examParticipants.readyAt)));
     return {
-      id: e.id, name: e.name, bankName: e.bankName, durationMin: e.durationMin, code: e.code, status: statusOf(e),
+      id: e.id, name: e.name, bankName: e.bankName, durationMin: e.durationMin, graceSec: e.graceSec, code: e.code, status: statusOf(e),
       endsAt: e.endsAt, serverNow: new Date(), classNames: cls.map((c) => c.name), questionCount: groups.length, joined, ready,
       mine: e.createdBy === teacherId,
     };
@@ -89,6 +92,8 @@ export function examRoutes(db: Db, config: Config) {
     const name = str(b.name, 'Nama ujian');
     const durationMin = Number(b.durationMin);
     if (!Number.isInteger(durationMin) || durationMin < 5 || durationMin > 240) fail(400, 'Durasi harus 5-240 menit.');
+    const graceSec = b.graceSec === undefined ? 10 : Number(b.graceSec);
+    if (!Number.isInteger(graceSec) || graceSec < 5 || graceSec > 60) fail(400, 'Jeda toleransi harus 5-60 detik.');
     const [bank] = await db.select().from(banks).where(eq(banks.id, id(b.bankId)));
     if (!bank) fail(400, 'Bank soal tidak ditemukan.');
     const classIds = [...new Set((Array.isArray(b.classIds) ? b.classIds : []).map(Number))];
@@ -116,7 +121,7 @@ export function examRoutes(db: Db, config: Config) {
       while (!exam) {
         const code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
         [exam] = await tx.insert(exams).values({
-          name, bankName: bank.name, durationMin, code, showScore: b.showScore !== false, packageKey: randomBytes(32).toString('base64'), createdBy: c.get('session').userId,
+          name, bankName: bank.name, durationMin, code, showScore: b.showScore !== false, graceSec, packageKey: randomBytes(32).toString('base64'), createdBy: c.get('session').userId,
         }).onConflictDoNothing().returning();
       }
       const examId = exam.id;
@@ -139,7 +144,11 @@ export function examRoutes(db: Db, config: Config) {
       id: p.id, nis: p.nis, name: p.name, className: p.className,
       answered: Object.values(p.answers).filter((x) => x.c !== null).length,
       submitted: !!p.submittedAt,
-      ...(isMine && exam.startedAt ? grade(p, keys) : {}),
+      online: !!p.lastSeenAt && Date.now() - +p.lastSeenAt < ONLINE_MS,
+      device: p.device,
+      ...(isMine && exam.startedAt ? {
+        ...grade(p, keys), events: p.events, integrity: assess(p.events, exam.graceSec, p.reviewedAt),
+      } : {}),
     }));
     const [{ invited }] = await db.select({ invited: count() }).from(students)
       .innerJoin(examClasses, and(eq(examClasses.classId, students.classId), eq(examClasses.examId, exam.id)));
@@ -176,6 +185,17 @@ export function examRoutes(db: Db, config: Config) {
     if (!changed.length) fail(404, 'Peserta tidak ditemukan.');
     return c.json({ ok: true });
   });
+
+  for (const [action, column] of [['safe', 'reviewedAt'], ['warn', 'warnedAt']] as const) {
+    app.post(`/teacher/exams/:id/participants/:pid/${action}`, ...teacher, async (c) => {
+      const exam = await own(c.req.param('id')!, c.get('session').userId);
+      const changed = await db.update(examParticipants).set({ [column]: new Date() })
+        .where(and(eq(examParticipants.id, id(c.req.param('pid')!)), eq(examParticipants.examId, exam.id)))
+        .returning({ id: examParticipants.id });
+      if (!changed.length) fail(404, 'Peserta tidak ditemukan.');
+      return c.json({ ok: true });
+    });
+  }
 
   app.delete('/teacher/exams/:id', ...teacher, async (c) => {
     const exam = await own(c.req.param('id'), c.get('session').userId);
@@ -246,11 +266,40 @@ export function examRoutes(db: Db, config: Config) {
     const { exam, participant, paperId } = await mine(c.req.param('id'), c.get('session').userId);
     const status = statusOf(exam);
     const submitted = !!participant.submittedAt;
+    // Detak jantung untuk pantauan; cukup ditulis tiap beberapa detik.
+    if (!participant.lastSeenAt || Date.now() - +participant.lastSeenAt > 5000)
+      await db.update(examParticipants).set({ lastSeenAt: new Date(), device: deviceName(c.req.header('user-agent')) })
+        .where(eq(examParticipants.id, participant.id));
     return c.json({
       paperId, status, serverNow: new Date(), endsAt: exam.endsAt, submitted, answers: participant.answers,
       key: status === 'running' ? exam.packageKey : undefined,
+      graceSec: exam.graceSec, warnedAt: participant.warnedAt,
       score: submitted && exam.showScore ? grade(participant, await keysOf(db, exam.id)) : undefined,
     });
+  });
+
+  app.post('/student/exams/:id/events', ...student, async (c) => {
+    const { exam, participantId } = await mine(c.req.param('id'), c.get('session').userId);
+    if (!exam.startedAt) fail(409, 'Ujian belum dimulai.');
+    const b = await body(c);
+    const list = Array.isArray(b.events) && b.events.length <= MAX_EVENTS ? (b.events as Record<string, unknown>[])
+      : fail(400, 'Data kejadian tidak valid.');
+    const now = Date.now();
+    // Perangkat mengirim "berapa lama yang lalu", sehingga jam HP yang salah tidak berpengaruh.
+    const incoming = list.map(({ id: key, ago, seconds }) => {
+      const ok = typeof key === 'string' && key.length > 0 && key.length <= 40
+        && Number.isFinite(ago) && (ago as number) >= 0 && Number.isFinite(seconds) && (seconds as number) >= 0;
+      if (!ok) fail(400, 'Data kejadian tidak valid.');
+      const at = Math.max(+exam.startedAt!, now - (ago as number));
+      return { id: key as string, at: new Date(at).toISOString(), received: new Date(now).toISOString(), seconds: Math.round(Math.min(seconds as number, 86_400)) };
+    });
+    await db.transaction(async (tx) => {
+      const [p] = await tx.select().from(examParticipants).where(eq(examParticipants.id, participantId)).for('update');
+      const known = new Set(p.events.map((e) => e.id));
+      const events = [...p.events, ...incoming.filter((e) => !known.has(e.id) && known.add(e.id))].slice(0, MAX_EVENTS);
+      await tx.update(examParticipants).set({ events }).where(eq(examParticipants.id, participantId));
+    });
+    return c.json({ ok: true });
   });
 
   app.post('/student/exams/:id/answers', ...student, async (c) => {

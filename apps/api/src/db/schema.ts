@@ -1,3 +1,4 @@
+import type { LeaveEvent } from '../integrity.ts';
 import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
@@ -69,6 +70,7 @@ export const exams = pgTable('exams', {
   startedAt: time('started_at'),
   endsAt: time('ends_at'),
   showScore: boolean('show_score').notNull().default(true),
+  graceSec: integer('grace_sec').notNull().default(10),
   packageKey: text('package_key').notNull(),
   createdBy: integer('created_by').notNull().references(() => teachers.id),
   createdAt: time('created_at').notNull().defaultNow(),
@@ -107,6 +109,11 @@ export const examParticipants = pgTable('exam_participants', {
   answers: jsonb('answers').$type<Answers>().notNull().default({}),
   submittedAt: time('submitted_at'),
   lateUntil: time('late_until'), // guru mengizinkan kiriman susulan
+  events: jsonb('events').$type<LeaveEvent[]>().notNull().default([]),
+  reviewedAt: time('reviewed_at'), // "Tandai Aman"
+  warnedAt: time('warned_at'), // "Kirim Peringatan"
+  lastSeenAt: time('last_seen_at'),
+  device: text('device').notNull().default(''),
   paper: jsonb('paper').$type<Paper>().notNull(),
   joinedAt: time('joined_at').notNull().defaultNow(),
   readyAt: time('ready_at'), // paket sudah tersimpan di perangkat
