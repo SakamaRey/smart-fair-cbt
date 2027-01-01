@@ -18,7 +18,7 @@ test('rata-rata, ketuntasan per topik, dan yang tidak mengerjakan', () => {
     [p('a', [0, 0, 0], 20, [3, 2, 1, 0]), p('b', [0, 1, 0]), p('c', [1, 1, 0]), p('kosong', [null, null, null])], 75);
   expect(r.summary).toEqual({ average: 66.7, passed: 1, taken: 3, absent: 1 });
   expect(r.topics).toEqual([{ topic: 'Aljabar', percent: 33, questions: 2 }, { topic: 'Pecahan', percent: 100, questions: 1 }]);
-  expect(r.items[1]).toMatchObject({ no: 2, percent: 33, choices: [1, 2, 0, 0], blank: 0, avgSeconds: 20 });
+  expect(r.items[1]).toMatchObject({ label: '2', percent: 33, choices: [1, 2, 0, 0], blank: 0, avgSeconds: 20 });
   expect(r.students.map((s) => [s.name, s.value])).toEqual([['a', 100], ['b', 67], ['c', 33]]);
 });
 
@@ -62,10 +62,28 @@ test('laporan: sesudah ujian, hanya pembuat, waktu per soal tersimpan, bisa disa
   await send({ [id]: 40 });
   await send({ [id]: 12, 999999: 5 });
   expect((await report()).status).toBe(409);
+  await call('POST', '/api/teacher/students', { nis: '20240999', name: 'Tidak Masuk', classId: s.classId }, sari);
   await call('POST', `/api/teacher/exams/${examId}/end`, {}, sari);
-  expect((await report()).data).toMatchObject({ name: 'U', kkm: 75, classNames: ['8A'], summary: { taken: 1 }, items: [{ avgSeconds: 40 }] });
+  expect((await report()).data).toMatchObject({ name: 'U', kkm: 75, classNames: ['8A'], summary: { taken: 1, absent: 1, unsubmitted: 1 }, items: [{ avgSeconds: 40 }] });
   expect((await report('?class=9Z')).data.summary.taken).toBe(0);
   expect((await report('?kkm=500')).status).toBe(400);
   const lain = (await call('POST', '/api/teacher/register', { ...guru, email: 'b@x.id' })).cookie;
   expect((await report('', lain)).status).toBe(403);
+});
+
+test('versi serupa memakai satu nomor dengan huruf', () => {
+  const r = buildReport([{ ...q(1, 'T'), groupId: 'g' }, { ...q(2, 'T'), groupId: 'g' }, { ...q(3, 'T'), groupId: 'h' }], [p('a', [0, 0, 0])], 75);
+  expect(r.items.map((i) => i.label)).toEqual(['1A', '1B', '2']);
+});
+
+test('cek kunci tidak bergantung pada urutan nama dan tidak muncul dari selisih satu siswa', () => {
+  const soal = [1, 2, 3].map((i) => q(i, 'T'));
+  // Semua bernilai sama di soal lain: tidak ada kelompok atas/bawah yang bisa dibandingkan.
+  const seri = Array.from({ length: 10 }, (_, i) => p(`s${i}`, [i < 5 ? 0 : 1, 0, 1]));
+  expect(buildReport(soal, seri, 75).items[0].flags).not.toContain('kunci');
+  expect(buildReport(soal, seri.toReversed(), 75).items[0].flags).not.toContain('kunci');
+  // Atas benar 2 dari 3, bawah 3 dari 3 hanya selisih kecil (< 30%) bila kelompoknya 4: 3/4 vs 4/4.
+  const kecil = [...[1, 0, 0, 0].map((c, i) => p(`a${i}`, [c, 0, 0])), ...[0, 0, 0, 0].map((c, i) => p(`b${i}`, [c, 1, 1])),
+    ...[0, 1, 0, 1, 0, 1].map((c, i) => p(`t${i}`, [c, 0, 1]))];
+  expect(buildReport(soal, kecil, 75).items[0].flags).not.toContain('kunci');
 });

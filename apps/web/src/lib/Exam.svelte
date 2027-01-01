@@ -26,7 +26,7 @@
     };
     untrack(() => add(0));
     const timer = setInterval(() => {
-      if (!confirming && document.visibilityState !== 'hidden' && document.hasFocus()) add(0.25);
+      if (!confirming && !document.querySelector('[role=alertdialog]') && document.visibilityState !== 'hidden' && document.hasFocus()) add(0.25);
     }, 250);
     return () => clearInterval(timer);
   });

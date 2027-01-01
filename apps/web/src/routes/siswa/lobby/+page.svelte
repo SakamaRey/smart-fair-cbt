@@ -260,6 +260,7 @@
       await sync();
       recover();
       await lockIfOver();
+      if (active) await store(); // waktu per soal tetap tersimpan saat offline
       await push();
       await pushEvents();
       finished = wasSubmitted && online && !unsentEvents().length;

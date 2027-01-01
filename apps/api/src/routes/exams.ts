@@ -77,7 +77,7 @@ export function examRoutes(db: Db, config: Config) {
     const [{ ready }] = await db.select({ ready: count() }).from(examParticipants)
       .where(and(eq(examParticipants.examId, e.id), isNotNull(examParticipants.readyAt)));
     return {
-      id: e.id, name: e.name, bankName: e.bankName, durationMin: e.durationMin, graceSec: e.graceSec, code: e.code, status: statusOf(e),
+      id: e.id, name: e.name, bankName: e.bankName, durationMin: e.durationMin, graceSec: e.graceSec, started: !!e.startedAt, code: e.code, status: statusOf(e),
       endsAt: e.endsAt, serverNow: new Date(), classNames: cls.map((c) => c.name), questionCount: groups.length, joined, ready,
       mine: e.createdBy === teacherId,
     };
@@ -197,10 +197,19 @@ export function examRoutes(db: Db, config: Config) {
     const className = c.req.query('class');
     const questions = await db.select().from(examQuestions).where(eq(examQuestions.examId, exam.id))
       .orderBy(asc(examQuestions.topic), asc(examQuestions.id));
+    const invited = await db.select({ className: classes.name }).from(students)
+      .innerJoin(classes, eq(classes.id, students.classId))
+      .innerJoin(examClasses, and(eq(examClasses.classId, students.classId), eq(examClasses.examId, exam.id)));
+    const shown = className ? all.filter((p) => p.className === className) : all;
+    const report = buildReport(questions, shown, kkm);
+    // Yang tidak pernah masuk juga tidak mengerjakan.
+    const inClass = invited.filter((s) => !className || s.className === className).length;
+    report.summary.absent += Math.max(0, inClass - shown.length);
     return c.json({
       name: exam.name, bankName: exam.bankName, date: exam.startedAt, kkm,
-      classNames: [...new Set(all.map((p) => p.className))].sort(),
-      ...buildReport(questions, className ? all.filter((p) => p.className === className) : all, kkm),
+      classNames: [...new Set([...all, ...invited].map((p) => p.className))].sort(),
+      ...report,
+      summary: { ...report.summary, unsubmitted: shown.filter((p) => !p.submittedAt).length },
     });
   });
 

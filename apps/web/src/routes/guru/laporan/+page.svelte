@@ -6,7 +6,7 @@
   let exams = $state<Exam[]>();
   let error = $state('');
   onMount(async () => {
-    try { exams = (await api('GET', '/teacher/exams') as Exam[]).filter((e) => e.mine && e.status === 'ended'); }
+    try { exams = (await api('GET', '/teacher/exams') as Exam[]).filter((e) => e.mine && e.started && e.status === 'ended'); }
     catch (e) { error = (e as Error).message; }
   });
 </script>

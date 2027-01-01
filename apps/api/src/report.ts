@@ -1,12 +1,13 @@
 import type { Answers, Paper } from './db/schema.ts';
 
-export type ReportQuestion = { id: number; topic: string; level: string; text: string; options: string[]; answer: string };
+export type ReportQuestion = { id: number; groupId?: string; topic: string; level: string; text: string; options: string[]; answer: string };
 export type ReportParticipant = { nis: string; name: string; className: string; paper: Paper; answers: Answers; times: Record<string, number> };
 export type Flag = 'sulit' | 'pengecoh' | 'kunci';
 
 const MIN_FOR_FLAGS = 5; // di bawah ini persentase terlalu kebetulan
 const MIN_FOR_KEY_CHECK = 10;
 const FAST_SECONDS = 5;
+const KEY_GAP = 0.3; // selisih atas-bawah sebesar ini baru dianggap mencurigakan
 
 const percentOf = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
 const mean = (list: number[]) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : 0);
@@ -33,15 +34,29 @@ export function buildReport(questions: ReportQuestion[], participants: ReportPar
     return { topic, percent: percentOf(scores.filter((s) => s >= kkm).length, scores.length), questions: perPaper ?? list.length };
   });
 
-  // Kelompok atas dan bawah (27%) untuk mengenali soal yang kuncinya mungkin salah.
   const ranked = results.toSorted((a, b) => b.value - a.value);
-  const size = Math.ceil(ranked.length * 0.27);
-  const rightRate = (group: typeof ranked, id: number) => {
-    const rows = group.flatMap((r) => r.rows.filter((x) => x.question.id === id));
-    return rows.length ? rows.filter((x) => x.right).length / rows.length : null;
+
+  // Apakah siswa yang kuat di soal LAIN justru lebih sering salah di soal ini? Dibandingkan di antara
+  // yang mendapat soal yang sama; nilai seri tidak dipecah, supaya urutan nama tidak berpengaruh.
+  const suspectKey = (id: number) => {
+    const takers = results.flatMap((r) => {
+      const row = r.rows.find((x) => x.question.id === id);
+      return row ? [{ right: row.right, rest: percentOf(r.rows.filter((x) => x.right && x !== row).length, r.rows.length - 1) }] : [];
+    }).toSorted((a, b) => b.rest - a.rest);
+    if (takers.length < MIN_FOR_KEY_CHECK) return false;
+    const size = Math.ceil(takers.length * 0.27);
+    const high = takers[size - 1].rest, low = takers[takers.length - size].rest;
+    if (high <= low) return false;
+    const rate = (group: typeof takers) => group.filter((t) => t.right).length / group.length;
+    return rate(takers.filter((t) => t.rest <= low)) - rate(takers.filter((t) => t.rest >= high)) >= KEY_GAP;
   };
 
-  const items = questions.map((q, index) => {
+  // Versi serupa berbagi satu nomor: 3A, 3B, ...
+  const numbers = [...Map.groupBy(questions, (q) => q.groupId ?? String(q.id)).values()];
+  const labels = new Map(numbers.flatMap((versions, n) =>
+    versions.map((q, v) => [q.id, `${n + 1}${versions.length > 1 ? String.fromCharCode(65 + v) : ''}`])));
+
+  const items = questions.map((q) => {
     const rows = results.flatMap((r) => r.rows.filter((x) => x.question.id === q.id));
     const choices = [0, 1, 2, 3].map((i) => rows.filter((x) => x.choice === i).length);
     const key = 'ABCD'.indexOf(q.answer);
@@ -50,12 +65,12 @@ export function buildReport(questions: ReportQuestion[], participants: ReportPar
     if (rows.length >= MIN_FOR_FLAGS) {
       if (percent < 30) flags.push('sulit');
       if (choices.some((n, i) => i !== key && (n > choices[key] || n >= rows.length * 0.4))) flags.push('pengecoh');
-      const top = rightRate(ranked.slice(0, size), q.id), bottom = rightRate(ranked.slice(-size), q.id);
-      if (rows.length >= MIN_FOR_KEY_CHECK && top !== null && bottom !== null && top < bottom) flags.push('kunci');
+      if (suspectKey(q.id)) flags.push('kunci');
     }
-    const times = rows.flatMap((x) => (x.seconds === undefined ? [] : [x.seconds]));
+    // Yang hanya lewat lalu mengosongkan tidak ikut rata-rata.
+    const times = rows.flatMap((x) => (x.choice === null || x.seconds === undefined ? [] : [x.seconds]));
     return {
-      id: q.id, no: index + 1, topic: q.topic, level: q.level, text: q.text, options: q.options, answer: q.answer,
+      id: q.id, label: labels.get(q.id)!, topic: q.topic, level: q.level, text: q.text, options: q.options, answer: q.answer,
       given: rows.length, percent, choices, blank: rows.filter((x) => x.choice === null).length,
       avgSeconds: times.length ? Math.round(mean(times)) : null, flags,
     };

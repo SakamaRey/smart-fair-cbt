@@ -8,9 +8,9 @@
 
   type Report = {
     name: string; bankName: string; date: string; kkm: number; classNames: string[];
-    summary: { average: number; passed: number; taken: number; absent: number };
+    summary: { average: number; passed: number; taken: number; absent: number; unsubmitted: number };
     topics: { topic: string; percent: number; questions: number }[];
-    items: { id: number; no: number; topic: string; level: string; text: string; options: string[]; answer: string;
+    items: { id: number; label: string; topic: string; level: string; text: string; options: string[]; answer: string;
       given: number; percent: number; choices: number[]; blank: number; avgSeconds: number | null; flags: ('sulit' | 'pengecoh' | 'kunci')[] }[];
     guessers: { nis: string; name: string; className: string; fast: number; answered: number }[];
     students: { nis: string; name: string; className: string; value: number }[];
@@ -48,7 +48,7 @@
     ...report!.students.map((s) => [s.nis, s.name, s.className, s.value, s.value >= report!.kkm ? 'Ya' : 'Belum']),
     [], ['Topik', 'Siswa Tuntas (%)'], ...report!.topics.map((t) => [t.topic, t.percent]),
     [], ['No', 'Soal', 'Topik', 'Benar (%)', 'Kunci', 'A', 'B', 'C', 'D', 'Kosong', 'Rata-rata Detik', 'Catatan'],
-    ...given.map((i) => [i.no, i.text, i.topic, i.percent, i.answer, ...i.choices, i.blank, i.avgSeconds, i.flags.map((f) => FLAGS[f].label).join(', ')]),
+    ...given.map((i) => [i.label, i.text, i.topic, i.percent, i.answer, ...i.choices, i.blank, i.avgSeconds, i.flags.map((f) => FLAGS[f].label).join(', ')]),
   ]);
 </script>
 
@@ -67,6 +67,10 @@
 </div>
 {#if error}<p class="alert mb-3" role="alert">{error}</p>{/if}
 
+{#if report?.summary.unsubmitted}
+  <p class="mb-3 rounded-[10px] border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+    {report.summary.unsubmitted} siswa belum mengumpulkan. Angka di bawah masih bisa berubah bila jawaban mereka menyusul.</p>
+{/if}
 {#if report && !report.summary.taken}
   <p class="card p-8 text-center text-sm text-slate-500">Belum ada jawaban untuk dianalisis.</p>
 {:else if report}
@@ -84,7 +88,7 @@
       <p class="text-sm text-slate-500">Persentase siswa yang mencapai KKM {report.kkm}.</p>
       {#each report.topics as t (t.topic)}
         <div>
-          <p class="flex justify-between text-sm font-semibold"><span>{t.topic} <span class="font-normal text-slate-400">• {t.questions} soal</span></span><span>{t.percent}%</span></p>
+          <p class="flex justify-between text-sm font-semibold"><span>{t.topic} <span class="font-normal text-slate-400">• {t.questions} soal</span></span><span>{t.percent}% • {t.percent >= 75 ? 'Tuntas' : t.percent >= 50 ? 'Sedang' : 'Perlu Remedial'}</span></p>
           <div class="h-3 overflow-hidden rounded-full bg-slate-100"><div class="h-full {color(t.percent)} [print-color-adjust:exact]" style="width: {t.percent}%"></div></div>
         </div>
       {/each}
@@ -114,7 +118,7 @@
     <ul class="divide-y divide-slate-100">
       {#each allItems ? given : flagged as i (i.id)}
         <li class="space-y-1 py-3 text-sm">
-          <p class="flex flex-wrap items-center gap-2"><b>Soal {i.no}</b><span class="text-slate-500">{i.topic} • {i.level}</span>
+          <p class="flex flex-wrap items-center gap-2"><b>Soal {i.label}</b><span class="text-slate-500">{i.topic} • {i.level}</span>
             {#each i.flags as f}<span class="rounded-full px-2 py-0.5 text-xs font-semibold {FLAGS[f].color}" title={FLAGS[f].hint}>{FLAGS[f].label}</span>{/each}
             <span class="ml-auto">Benar <b>{i.percent}%</b>{i.avgSeconds === null ? '' : ` • rata-rata ${clock(i.avgSeconds * 1000).slice(3)}`}</span></p>
           <p><MathText text={i.text} /></p>

@@ -35,7 +35,7 @@
     await chooseBank();
     const topik = page.url.searchParams.get('topik');
     const found = topics.find((t) => t.topic === topik);
-    if (found) { mode = 'random'; counts = { [found.topic]: found.max }; name = `Remedial ${found.topic}`; }
+    if (found) { mode = 'random'; counts = { [found.topic]: Math.min(found.max, 100) }; name = `Remedial ${found.topic}`; }
   });
 
   async function chooseBank() {

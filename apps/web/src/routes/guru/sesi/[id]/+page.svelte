@@ -68,7 +68,7 @@
       <p class="text-sm text-slate-500">{exam.bankName} • {exam.classNames.join(', ')} • {exam.questionCount} soal • {exam.durationMin} menit</p>
     </div>
     <span class="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-primary" data-testid="status">{STATUS[exam.status]}</span>
-    {#if exam.mine && exam.status === 'ended'}<a class="btn-primary" href="/guru/laporan/{id}">Lihat Laporan</a>{/if}
+    {#if exam.mine && exam.started && exam.status === 'ended'}<a class="btn-primary" href="/guru/laporan/{id}">Lihat Laporan</a>{/if}
     {#if exam.status === 'running'}<span class="font-mono text-lg">{clock(remaining)}</span>{/if}
     {#if exam.mine}
       {#if exam.status === 'draft'}
