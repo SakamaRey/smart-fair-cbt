@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Question } from './answers.ts';
   import { clock } from './exam.ts';
   import MathText from './MathText.svelte';
@@ -13,6 +14,22 @@
   let nav = $state(false);
   let confirming = $state(false);
   let zoom = $state('');
+
+  // Lama tiap soal tampil, untuk laporan guru. Tidak dihitung saat di luar layar atau di halaman konfirmasi.
+  $effect(() => {
+    const id = q.id;
+    // Soal yang sempat tampil tercatat walau cuma sekejap: tebakan tercepat justru yang dicari.
+    const add = (seconds: number) => {
+      saved.times ??= {};
+      const times = saved.times; // dibaca ulang: hasil `??=` bukan proxy reaktif
+      times[id] = (times[id] ?? 0) + seconds;
+    };
+    untrack(() => add(0));
+    const timer = setInterval(() => {
+      if (!confirming && document.visibilityState !== 'hidden' && document.hasFocus()) add(0.25);
+    }, 250);
+    return () => clearInterval(timer);
+  });
 
   const q = $derived(questions[index]);
   const current = $derived(saved.answers?.[q.id]);

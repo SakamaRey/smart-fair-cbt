@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { api } from '#lib/api.ts';
   import type { Question } from '#lib/types.ts';
@@ -26,7 +27,15 @@
 
   onMount(async () => {
     try { [banks, classes] = await Promise.all([api('GET', '/teacher/banks'), api('GET', '/teacher/classes')]); }
-    catch (e) { error = (e as Error).message; }
+    catch (e) { error = (e as Error).message; return; }
+    // Dari laporan: "Buat Sesi Remedial" mengisi bank dan topik yang lemah.
+    const wanted = banks.find((b) => b.name === page.url.searchParams.get('bank'));
+    if (!wanted) return;
+    bankId = wanted.id;
+    await chooseBank();
+    const topik = page.url.searchParams.get('topik');
+    const found = topics.find((t) => t.topic === topik);
+    if (found) { mode = 'random'; counts = { [found.topic]: found.max }; name = `Remedial ${found.topic}`; }
   });
 
   async function chooseBank() {

@@ -203,7 +203,7 @@
     const answers = unsent(target);
     const submitNow = !!target.submitting;
     try {
-      const res = await api('POST', `/student/exams/${examId}/answers`, { answers, submit: submitNow });
+      const res = await api('POST', `/student/exams/${examId}/answers`, { answers, submit: submitNow, times: Object.fromEntries(Object.entries(target.times ?? {}).map(([q, s]) => [q, Math.round(s)])) });
       for (const a of answers) {
         const current = target.answers![a.q];
         if (current.rev === a.rev) current.sent = true;

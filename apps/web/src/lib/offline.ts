@@ -12,6 +12,7 @@ export type Saved = {
   submitting?: boolean; // tombol Kumpulkan ditekan atau waktu habis: jawaban terkunci
   auto?: boolean; // terkunci karena waktu habis, bukan karena tombol
   seen?: number; // jam terakhir yang diketahui, supaya jam HP yang dimundurkan tidak menambah waktu
+  times?: Record<number, number>; // detik soal tampil di layar
   events?: Leave[]; // keluar dari layar ujian
   warnAck?: string; // peringatan pengawas yang sudah dibaca
   submitted?: boolean; // sudah dipastikan diterima server

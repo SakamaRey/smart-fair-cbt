@@ -6,7 +6,7 @@ Sudah ada (Fase 1A-1B): bank soal per mata pelajaran (pilihan ganda, gambar, rum
 Sesi ujian (kode dan QR, lobby siswa, unduhan soal terenkripsi) juga sudah ada.
 Layar ujian, pengumpulan jawaban, nilai otomatis, dan unduhan nilai (CSV) juga sudah ada.
 Pengawasan (catatan keluar layar dan pantauan pengawas) juga sudah ada.
-Belum ada: laporan diagnostik.
+Laporan diagnostik pascaujian juga sudah ada.
 
 ## Menjalankan
 Butuh Node.js 22+, pnpm 10, dan Docker (atau PostgreSQL 16 sendiri).
@@ -54,6 +54,9 @@ Agar QR bisa dipindai HP, buka halaman guru lewat alamat IP komputer server (mis
 - Jeda toleransi diatur per sesi (bawaan 10 detik). Dua kali keluar singkat tidak mengurangi skor.
 - Pembuat sesi melihat skor **Aman / Perlu Dicek / Risiko Tinggi**, riwayat, serta tombol **Tandai Aman** dan **Kirim Peringatan**.
 - Mengunci layar HP atau menerima telepon juga tercatat. Browser tidak bisa mencegah screenshot, split screen, atau HP kedua, jadi skor hanya petunjuk, bukan bukti.
+
+## Laporan
+Menu **Laporan** (hanya pembuat sesi, sesudah ujian berakhir): rata-rata, ketuntasan KKM per topik, soal yang perlu ditinjau, siswa yang diduga asal tebak, cetak ke PDF, dan ekspor CSV. Label pada soal dan siswa adalah petunjuk untuk diperiksa guru, bukan vonis.
 
 ## Tes
 ```sh

@@ -134,4 +134,16 @@ test('guru membuat sesi, siswa masuk lewat QR, soal tetap ada saat offline', asy
 
   await page.getByRole('button', { name: 'Akhiri Ujian' }).click();
   await expect(page.getByTestId('status')).toHaveText('Selesai');
+
+  await page.getByRole('link', { name: 'Lihat Laporan' }).click();
+  await expect(page.getByTestId('rata')).toHaveText('50');
+  await page.getByLabel('Tampilkan semua soal').check();
+  await expect(page.getByText(/rata-rata \d\d:\d\d/)).toHaveCount(2); // termasuk yang dijawab sekejap
+  await page.screenshot({ path: '/tmp/report.png', fullPage: true });
+  const laporan = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Ekspor Excel' }).click();
+  expect((await laporan).suggestedFilename()).toBe('Laporan Ulangan IPS.csv');
+  await page.getByRole('link', { name: 'Buat Sesi Remedial' }).click();
+  await expect(page.getByLabel('Nama Ujian')).toHaveValue('Remedial Peta');
+  await expect(page.getByText('2 soal dipilih')).toBeVisible();
 });

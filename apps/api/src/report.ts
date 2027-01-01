@@ -53,7 +53,7 @@ export function buildReport(questions: ReportQuestion[], participants: ReportPar
       const top = rightRate(ranked.slice(0, size), q.id), bottom = rightRate(ranked.slice(-size), q.id);
       if (rows.length >= MIN_FOR_KEY_CHECK && top !== null && bottom !== null && top < bottom) flags.push('kunci');
     }
-    const times = rows.flatMap((x) => (x.seconds ? [x.seconds] : []));
+    const times = rows.flatMap((x) => (x.seconds === undefined ? [] : [x.seconds]));
     return {
       id: q.id, no: index + 1, topic: q.topic, level: q.level, text: q.text, options: q.options, answer: q.answer,
       given: rows.length, percent, choices, blank: rows.filter((x) => x.choice === null).length,

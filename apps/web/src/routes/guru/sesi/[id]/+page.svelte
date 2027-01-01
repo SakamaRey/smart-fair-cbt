@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import QRCode from 'qrcode';
   import { api } from '#lib/api.ts';
+  import { downloadCsv } from '#lib/csv.ts';
   import { clock, STATUS, type Exam } from '#lib/exam.ts';
   import Monitor, { type Participant } from '#lib/Monitor.svelte';
 
@@ -47,21 +48,10 @@
     catch (e) { error = (e as Error).message; }
   }
 
-  function download() {
-    // Awalan ' mencegah Excel menjalankan isian yang diawali tanda rumus.
-    const cell = (v: unknown) => {
-      const text = typeof v === 'object' && v ? (v as { raw: string }).raw : String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&");
-      return `"${text.replaceAll('"', '""')}"`;
-    };
-    const rows = [['NIS', 'Nama', 'Kelas', 'Dijawab', 'Dikumpulkan', 'Benar', 'Jumlah Soal', 'Nilai'],
-      // Bentuk ="007" membuat Excel mempertahankan angka 0 di depan.
-      ...exam!.participants.map((p) => [/^0\d+$/.test(p.nis) ? { raw: `="${p.nis}"` } : p.nis, p.name, p.className, p.answered, p.submitted ? 'Ya' : 'Belum', p.correct, p.total, p.value])];
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.map((r) => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-    a.download = `Nilai ${exam!.name.replace(/[^\p{L}\p{N} ._-]/gu, ' ')}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
+  const download = () => downloadCsv(`Nilai ${exam!.name}`, [
+    ['NIS', 'Nama', 'Kelas', 'Dijawab', 'Dikumpulkan', 'Benar', 'Jumlah Soal', 'Nilai'],
+    ...exam!.participants.map((p) => [p.nis, p.name, p.className, p.answered, p.submitted ? 'Ya' : 'Belum', p.correct, p.total, p.value]),
+  ]);
 
   async function remove() {
     if (!confirm('Hapus sesi ini?')) return;
@@ -78,6 +68,7 @@
       <p class="text-sm text-slate-500">{exam.bankName} • {exam.classNames.join(', ')} • {exam.questionCount} soal • {exam.durationMin} menit</p>
     </div>
     <span class="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-primary" data-testid="status">{STATUS[exam.status]}</span>
+    {#if exam.mine && exam.status === 'ended'}<a class="btn-primary" href="/guru/laporan/{id}">Lihat Laporan</a>{/if}
     {#if exam.status === 'running'}<span class="font-mono text-lg">{clock(remaining)}</span>{/if}
     {#if exam.mine}
       {#if exam.status === 'draft'}
