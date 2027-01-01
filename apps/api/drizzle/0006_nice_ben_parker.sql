@@ -1,0 +1,1 @@
+ALTER TABLE "exam_participants" ADD COLUMN "times" jsonb DEFAULT '{}'::jsonb NOT NULL;

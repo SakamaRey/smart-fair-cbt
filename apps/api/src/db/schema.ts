@@ -107,6 +107,7 @@ export const examParticipants = pgTable('exam_participants', {
   name: text('name').notNull().default(''),
   className: text('class_name').notNull().default(''),
   answers: jsonb('answers').$type<Answers>().notNull().default({}),
+  times: jsonb('times').$type<Record<string, number>>().notNull().default({}), // detik di tiap soal
   submittedAt: time('submitted_at'),
   lateUntil: time('late_until'), // guru mengizinkan kiriman susulan
   events: jsonb('events').$type<LeaveEvent[]>().notNull().default([]),

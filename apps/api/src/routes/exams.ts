@@ -1,3 +1,4 @@
+import { buildReport } from '../report.ts';
 import { assess, deviceName } from '../integrity.ts';
 import { createCipheriv, randomBytes, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -186,6 +187,23 @@ export function examRoutes(db: Db, config: Config) {
     return c.json({ ok: true });
   });
 
+  app.get('/teacher/exams/:id/report', ...teacher, async (c) => {
+    const exam = await own(c.req.param('id'), c.get('session').userId);
+    if (!exam.startedAt || statusOf(exam) !== 'ended') fail(409, 'Laporan tersedia setelah ujian berakhir.');
+    const kkm = Number(c.req.query('kkm') ?? 75);
+    if (!Number.isInteger(kkm) || kkm < 1 || kkm > 100) fail(400, 'KKM harus 1-100.');
+    const all = await db.select().from(examParticipants).where(eq(examParticipants.examId, exam.id))
+      .orderBy(asc(examParticipants.name));
+    const className = c.req.query('class');
+    const questions = await db.select().from(examQuestions).where(eq(examQuestions.examId, exam.id))
+      .orderBy(asc(examQuestions.topic), asc(examQuestions.id));
+    return c.json({
+      name: exam.name, bankName: exam.bankName, date: exam.startedAt, kkm,
+      classNames: [...new Set(all.map((p) => p.className))].sort(),
+      ...buildReport(questions, className ? all.filter((p) => p.className === className) : all, kkm),
+    });
+  });
+
   for (const [action, column] of [['safe', 'reviewedAt'], ['warn', 'warnedAt']] as const) {
     app.post(`/teacher/exams/:id/participants/:pid/${action}`, ...teacher, async (c) => {
       const exam = await own(c.req.param('id')!, c.get('session').userId);
@@ -333,7 +351,14 @@ export function examRoutes(db: Db, config: Config) {
         if (!inPaper.has(q) || !validChoice || !Number.isInteger(rev) || rev < 1) fail(400, 'Data jawaban tidak valid.');
         if (rev > (answers[q]?.rev ?? 0)) answers[q] = { c: choice, doubt: item.doubt === true, rev };
       }
-      await tx.update(examParticipants).set({ answers, submittedAt: b.submit === true ? new Date() : null })
+      // Lama di tiap soal hanya bisa bertambah.
+      const times = { ...p.times };
+      for (const [q, seconds] of Object.entries((b.times ?? {}) as Record<string, unknown>)) {
+        if (!inPaper.has(Number(q))) continue;
+        if (!Number.isInteger(seconds) || (seconds as number) < 0) fail(400, 'Data jawaban tidak valid.');
+        times[q] = Math.min(86_400, Math.max(times[q] ?? 0, seconds as number));
+      }
+      await tx.update(examParticipants).set({ answers, times, submittedAt: b.submit === true ? new Date() : null })
         .where(eq(examParticipants.id, participantId));
     });
     const [after] = await db.select({ at: examParticipants.submittedAt }).from(examParticipants).where(eq(examParticipants.id, participantId));
