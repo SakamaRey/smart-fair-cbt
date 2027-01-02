@@ -71,11 +71,11 @@ test('jumlah tidak hadir tidak berubah setelah ujian', async () => {
   await act(e.id, 'start');
   await act(e.id, 'end');
   const absent = async () => (await call('GET', `/api/teacher/exams/${e.id}/report`, undefined, sari)).data.summary.absent;
-  expect(await absent()).toBe(1);
+  expect(await absent()).toBe(2); // Budi masuk tapi tidak menjawab, Ani tidak masuk
   await call('DELETE', `/api/teacher/students/${ani.id}`, undefined, sari);
   await addStudent(sari, '20240803');
   await addStudent(sari, '20240804');
-  expect(await absent()).toBe(1);
+  expect(await absent()).toBe(2); // Budi masuk tapi tidak menjawab, Ani tidak masuk
 });
 
 test('nama kelas tidak membedakan huruf besar kecil', async () => {
