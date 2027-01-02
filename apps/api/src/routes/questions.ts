@@ -3,6 +3,7 @@ import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { and, asc, count, eq, sql } from 'drizzle-orm';
+import type { Conn } from '../auth/session.ts';
 import type { Db } from '../db/client.ts';
 import { banks, questions } from '../db/schema.ts';
 import { body, fail, id, requireTeacher, signedIn, str, type Config, type Env } from '../http.ts';
@@ -17,13 +18,13 @@ const EXCEL_DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 /** Satu aturan untuk form web dan impor Excel. */
 function parse(b: Record<string, unknown>) {
   const topic = str(b.topic, 'Topik');
-  const level = (b.level ? LEVELS.find((l) => l.toLowerCase() === String(b.level).trim().toLowerCase()) : 'Sedang')
+  const level = (b.level ? LEVELS.find((l) => typeof b.level === 'string' && l.toLowerCase() === b.level.trim().toLowerCase()) : 'Sedang')
     ?? fail(400, 'Level harus Mudah, Sedang, atau Sulit.');
   const text = str(b.text, 'Pertanyaan', 1, 2000);
   const raw = Array.isArray(b.options) && b.options.length === 4 ? b.options : fail(400, 'Harus ada opsi A, B, C, dan D.');
   const options = raw.map((o, i) => str(o, `Opsi ${ANSWERS[i]}`, 1, 500));
   if (new Set(options).size !== 4) fail(400, 'Ada opsi yang kembar.');
-  const answer = ANSWERS.find((a) => a === String(b.answer ?? '').trim().toUpperCase()) ?? fail(400, 'Pilih kunci jawaban A-D.');
+  const answer = ANSWERS.find((a) => typeof b.answer === 'string' && a === b.answer.trim().toUpperCase()) ?? fail(400, 'Pilih kunci jawaban A-D.');
   return { topic, level, text, options, answer };
 }
 
@@ -49,11 +50,15 @@ export function questionRoutes(db: Db, config: Config) {
     await access(join(config.uploadDir, value)).catch(() => fail(400, 'Gambar tidak ditemukan, unggah ulang.'));
     return value;
   };
-  const bankName = async (value: unknown, except = 0) => {
+  // Cek nama lalu simpan dalam satu giliran, supaya dua permintaan bersamaan tidak sama-sama lolos.
+  const saveBank = <T>(value: unknown, except: number, save: (tx: Conn, name: string) => Promise<T>) => {
     const name = str(value, 'Nama mata pelajaran', 1, 50);
-    const [same] = await db.select().from(banks).where(sql`lower(${banks.name}) = lower(${name})`);
-    if (same && same.id !== except) fail(409, 'Bank soal mata pelajaran ini sudah ada.');
-    return name;
+    return db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('banks'))`);
+      const [same] = await tx.select().from(banks).where(sql`lower(${banks.name}) = lower(${name})`);
+      if (same && same.id !== except) fail(409, 'Bank soal mata pelajaran ini sudah ada.');
+      return save(tx, name);
+    });
   };
 
   const guard = [signedIn(db), requireTeacher] as const;
@@ -63,15 +68,13 @@ export function questionRoutes(db: Db, config: Config) {
       .from(banks).leftJoin(questions, eq(questions.bankId, banks.id)).groupBy(banks.id).orderBy(asc(banks.name))));
 
   app.post('/banks', ...guard, async (c) => {
-    const name = await bankName((await body(c)).name);
-    const [row] = await db.insert(banks).values({ name }).returning();
+    const [row] = await saveBank((await body(c)).name, 0, (tx, name) => tx.insert(banks).values({ name }).returning());
     return c.json(row, 201);
   });
 
   app.patch('/banks/:bankId', ...guard, async (c) => {
     const current = await bank(c.req.param('bankId'));
-    const name = await bankName((await body(c)).name, current.id);
-    await db.update(banks).set({ name }).where(eq(banks.id, current.id));
+    await saveBank((await body(c)).name, current.id, (tx, name) => tx.update(banks).set({ name }).where(eq(banks.id, current.id)));
     return c.json({ ok: true });
   });
 
@@ -135,31 +138,42 @@ export function questionRoutes(db: Db, config: Config) {
     if (!Array.isArray(rows) || rows.length === 0 || rows.length > MAX_IMPORT) fail(400, `Impor 1-${MAX_IMPORT} baris.`);
 
     const existing = await db.select().from(questions).where(eq(questions.bankId, bankId));
-    const seen = new Map(existing.map((q) => [signature(q), q.groupId]));
+    const teacherId = c.get('session').userId;
+    // Soal guru lain tetap dihitung "sudah ada", tetapi kelompoknya tidak boleh dipakai.
+    const mine = new Map(existing.filter((q) => q.createdBy === teacherId).map((q) => [signature(q), q.groupId]));
+    const seen = new Set(existing.map(signature));
     const groups = new Map<string, string>();
     const errors: { row: number; reason: string }[] = [];
     const valid: (typeof questions.$inferInsert)[] = [];
     const cell = (v: unknown) => (typeof v === 'number' ? String(v) : v);
 
+    const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
+    const fields = (raw: any) => ({
+      topic: cell(raw?.topic), level: raw?.level, text: cell(raw?.text),
+      options: [raw?.a, raw?.b, raw?.c, raw?.d].map(cell), answer: raw?.answer,
+    });
+    // Putaran pertama: baris yang sudah pernah diimpor menentukan kelompok labelnya,
+    // di mana pun posisinya dalam file.
+    for (const raw of rows) {
+      const label = text(raw?.group);
+      if (!label) continue;
+      try {
+        const group = mine.get(signature(parse(fields(raw))));
+        if (group) groups.set(label, group);
+      } catch { /* dilaporkan di putaran kedua */ }
+    }
+
     rows.forEach((raw, i) => {
-      const label = String(raw?.group ?? '').trim();
+      const label = text(raw?.group);
       try {
         if (Object.values(raw ?? {}).some((v) => typeof v === 'string' && EXCEL_DATE.test(v)))
           fail(400, 'Ada sel berformat tanggal. Ubah format sel menjadi Teks.');
-        const q = parse({
-          topic: cell(raw?.topic), level: raw?.level, text: cell(raw?.text),
-          options: [raw?.a, raw?.b, raw?.c, raw?.d].map(cell), answer: raw?.answer,
-        });
-        const same = seen.get(signature(q));
-        if (same) {
-          // Baris yang sudah pernah diimpor menentukan kelompok untuk baris sekelompoknya.
-          if (label) groups.set(label, same);
-          fail(409, 'Soal yang sama sudah ada.');
-        }
+        const q = parse(fields(raw));
+        if (seen.has(signature(q))) fail(409, 'Soal yang sama sudah ada.');
         const groupId = (label && groups.get(label)) || randomUUID();
-        seen.set(signature(q), groupId);
+        seen.add(signature(q));
         if (label) groups.set(label, groupId);
-        valid.push({ ...q, bankId, groupId, createdBy: c.get('session').userId });
+        valid.push({ ...q, bankId, groupId, createdBy: teacherId });
       } catch (err) {
         errors.push({ row: Number.isInteger(raw?.line) ? raw.line : i + 2, reason: (err as Error).message });
       }

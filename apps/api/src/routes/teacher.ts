@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { asc, count, eq } from 'drizzle-orm';
+import { asc, count, eq, sql } from 'drizzle-orm';
 import { hashPassword } from '../auth/password.ts';
 import { deleteSessions } from '../auth/session.ts';
 import type { Db } from '../db/client.ts';
@@ -31,9 +31,13 @@ export function teacherRoutes(db: Db) {
     return c.json(rows);
   });
 
+  // "8a" dan "8A" adalah kelas yang sama.
+  const named = (name: string) => sql`lower(${classes.name}) = lower(${name})`;
+
   app.post('/classes', async (c) => {
     const name = str((await body(c)).name, 'Nama kelas', 1, 20);
-    const [row] = await db.insert(classes).values({ name }).onConflictDoNothing().returning();
+    const [row] = (await db.select().from(classes).where(named(name))).length
+      ? [] : await db.insert(classes).values({ name }).onConflictDoNothing().returning();
     if (!row) fail(409, 'Kelas sudah ada.');
     return c.json(row, 201);
   });
@@ -41,8 +45,8 @@ export function teacherRoutes(db: Db) {
   app.patch('/classes/:id', async (c) => {
     const classId = id(c.req.param('id'));
     const name = str((await body(c)).name, 'Nama kelas', 1, 20);
-    const [other] = await db.select().from(classes).where(eq(classes.name, name));
-    if (other && other.id !== classId) fail(409, 'Kelas sudah ada.');
+    const others = await db.select().from(classes).where(named(name));
+    if (others.some((o) => o.id !== classId)) fail(409, 'Kelas sudah ada.');
     const [row] = await db.update(classes).set({ name }).where(eq(classes.id, classId)).returning();
     if (!row) fail(404, 'Kelas tidak ditemukan.');
     return c.json(row);
@@ -101,11 +105,15 @@ export function teacherRoutes(db: Db) {
     const hashed = await Promise.all(valid.map(async (v) => ({ ...v, passwordHash: await hashPassword(v.nis) })));
     let imported = 0;
     await db.transaction(async (tx) => {
-      const names = [...new Set(hashed.map((v) => v.className))];
-      if (names.length) await tx.insert(classes).values(names.map((name) => ({ name }))).onConflictDoNothing();
-      const ids = new Map((await tx.select().from(classes)).map((k) => [k.name, k.id]));
+      const ids = new Map((await tx.select().from(classes)).map((k) => [k.name.toLowerCase(), k.id]));
+      // Dibalik supaya ejaan yang pertama muncul di file yang dipakai.
+      const names = new Map(hashed.filter((v) => !ids.has(v.className.toLowerCase())).reverse().map((v) => [v.className.toLowerCase(), v.className]));
+      if (names.size) {
+        const added = await tx.insert(classes).values([...names.values()].map((name) => ({ name }))).returning();
+        for (const k of added) ids.set(k.name.toLowerCase(), k.id);
+      }
       for (const { row, nis, name, className, passwordHash } of hashed) {
-        const added = await tx.insert(students).values({ nis, name, passwordHash, classId: ids.get(className)! })
+        const added = await tx.insert(students).values({ nis, name, passwordHash, classId: ids.get(className.toLowerCase())! })
           .onConflictDoNothing().returning({ id: students.id });
         if (added.length) imported++;
         else errors.push({ row, reason: 'NIS sudah terdaftar.' });

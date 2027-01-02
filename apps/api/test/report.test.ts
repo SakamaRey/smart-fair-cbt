@@ -54,6 +54,7 @@ test('laporan: sesudah ujian, hanya pembuat, waktu per soal tersimpan, bisa disa
   const budi = (await studentLogin('20240801')).cookie;
   await call('POST', '/api/student/change-password', { newPassword: 'rahasia99' }, budi);
   await call('POST', '/api/student/exams/join', { code: (await call('GET', `/api/teacher/exams/${examId}`, undefined, sari)).data.code }, budi);
+  await call('POST', '/api/teacher/students', { nis: '20240999', name: 'Tidak Masuk', classId: s.classId }, sari);
   await call('POST', `/api/teacher/exams/${examId}/start`, {}, sari);
   const [{ paper }] = (await db.execute(sql`select paper from exam_participants`)) as any;
   const id = paper[0].q;
@@ -62,7 +63,6 @@ test('laporan: sesudah ujian, hanya pembuat, waktu per soal tersimpan, bisa disa
   await send({ [id]: 40 });
   await send({ [id]: 12, 999999: 5 });
   expect((await report()).status).toBe(409);
-  await call('POST', '/api/teacher/students', { nis: '20240999', name: 'Tidak Masuk', classId: s.classId }, sari);
   await call('POST', `/api/teacher/exams/${examId}/end`, {}, sari);
   expect((await report()).data).toMatchObject({ name: 'U', kkm: 75, classNames: ['8A'], summary: { taken: 1, absent: 1, unsubmitted: 1 }, items: [{ avgSeconds: 40 }] });
   expect((await report('?class=9Z')).data.summary.taken).toBe(0);

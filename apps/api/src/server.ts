@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.ts';
@@ -9,6 +10,7 @@ if (!DATABASE_URL || !TEACHER_SIGNUP_CODE || TEACHER_SIGNUP_CODE === 'ganti-kode
 }
 const app = createApp(connect(DATABASE_URL), {
   signupCode: TEACHER_SIGNUP_CODE, cookieSecure: COOKIE_SECURE === 'true',
-  uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../../../uploads', import.meta.url)),
+  // Alamat relatif dihitung dari folder utama proyek, sama seperti bawaannya.
+  uploadDir: resolve(fileURLToPath(new URL('../../..', import.meta.url)), process.env.UPLOAD_DIR || 'uploads'),
 });
 serve({ fetch: app.fetch, port: Number(PORT) }, () => console.log(`API di http://localhost:${PORT}`));

@@ -28,7 +28,7 @@ export function imageRoutes(db: Db, config: Config) {
   const app = new Hono<Env>();
 
   app.post('/teacher/images', signedIn(db), requireTeacher, async (c) => {
-    const { file } = await c.req.parseBody();
+    const { file } = await c.req.parseBody().catch(() => fail(400, 'Data unggahan tidak valid.'));
     if (!(file instanceof File)) fail(400, 'Pilih file gambar.');
     const webp = await toWebp(Buffer.from(await file.arrayBuffer()));
     const image = `${randomUUID()}.webp`;

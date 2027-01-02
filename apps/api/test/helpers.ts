@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { createApp } from '../src/app.ts';
 import { db } from './setup.ts';
 
-export const app = createApp(db, { signupCode: 'KODE-SEKOLAH', uploadDir: mkdtempSync(join(tmpdir(), 'cbt-')) });
+export const uploadDir = mkdtempSync(join(tmpdir(), 'cbt-'));
+export const app = createApp(db, { signupCode: 'KODE-SEKOLAH', uploadDir });
 
 export async function call(method: string, path: string, body?: unknown, cookie?: string) {
   const res = await app.request(path, {

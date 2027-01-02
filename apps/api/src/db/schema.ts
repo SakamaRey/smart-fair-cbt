@@ -68,6 +68,7 @@ export const exams = pgTable('exams', {
   code: text('code').notNull().unique(),
   status: text('status', { enum: ['draft', 'open', 'running', 'ended'] }).notNull().default('draft'),
   startedAt: time('started_at'),
+  invited: jsonb('invited').$type<{ id: number; className: string }[]>(), // peserta kelas saat ujian dimulai
   endsAt: time('ends_at'),
   showScore: boolean('show_score').notNull().default(true),
   graceSec: integer('grace_sec').notNull().default(10),

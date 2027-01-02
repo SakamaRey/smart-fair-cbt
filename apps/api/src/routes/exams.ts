@@ -54,7 +54,8 @@ export function examRoutes(db: Db, config: Config) {
   const dataUrl = (name: string) => {
     let url = images.get(name);
     if (!url) {
-      url = readFile(join(config.uploadDir, name)).then((f) => `data:image/webp;base64,${f.toString('base64')}`, () => null);
+      url = readFile(join(config.uploadDir, name)).then((f) => `data:image/webp;base64,${f.toString('base64')}`,
+        () => { images.delete(name); return null; }); // gagal baca jangan disimpan
       images.set(name, url);
       if (images.size > 500) images.delete(images.keys().next().value!);
     }
@@ -98,7 +99,7 @@ export function examRoutes(db: Db, config: Config) {
     const [bank] = await db.select().from(banks).where(eq(banks.id, id(b.bankId)));
     if (!bank) fail(400, 'Bank soal tidak ditemukan.');
     const classIds = [...new Set((Array.isArray(b.classIds) ? b.classIds : []).map(Number))];
-    const found = classIds.length && classIds.every(Number.isInteger)
+    const found = classIds.length && classIds.every((n) => Number.isInteger(n) && n > 0 && n <= 2147483647)
       ? await db.select().from(classes).where(inArray(classes.id, classIds)) : [];
     if (!classIds.length || found.length !== classIds.length) fail(400, 'Pilih minimal satu kelas.');
 
@@ -106,9 +107,10 @@ export function examRoutes(db: Db, config: Config) {
     let chosen: string[] = [];
     if (Array.isArray(b.random)) {
       for (const rule of b.random as { topic?: unknown; count?: unknown }[]) {
-        const groups = [...new Set(pool.filter((q) => q.topic === rule?.topic).map((q) => q.groupId))].filter((g) => !chosen.includes(g));
+        const topic = str(rule?.topic, 'Topik');
+        const groups = [...new Set(pool.filter((q) => q.topic === topic).map((q) => q.groupId))].filter((g) => !chosen.includes(g));
         const n = Number(rule?.count);
-        if (!Number.isInteger(n) || n < 1 || n > groups.length) fail(400, `Jumlah soal topik "${rule?.topic}" harus 1-${groups.length}.`);
+        if (!Number.isInteger(n) || n < 1 || n > groups.length) fail(400, `Jumlah soal topik "${topic}" harus 1-${groups.length}.`);
         chosen.push(...shuffle(groups).slice(0, n));
       }
     } else if (Array.isArray(b.groupIds)) {
@@ -166,13 +168,18 @@ export function examRoutes(db: Db, config: Config) {
     app.post(`/teacher/exams/:id/${action}`, ...teacher, async (c) => {
       const exam = await own(c.req.param('id')!, c.get('session').userId);
       const now = new Date();
+      // Diperiksa sebelum menulis: "Akhiri" yang terlambat tidak boleh menggeser waktu selesai.
+      if (statusOf(exam, now) === 'ended') fail(409, 'Status sesi sudah berubah. Muat ulang halaman.');
+      const invited = action === 'start' ? await db.select({ id: students.id, className: classes.name }).from(students)
+        .innerJoin(classes, eq(classes.id, students.classId))
+        .innerJoin(examClasses, and(eq(examClasses.classId, students.classId), eq(examClasses.examId, exam.id))) : [];
       const set = action === 'open' ? { status: 'open' as const }
-        : action === 'start' ? { status: 'running' as const, startedAt: now, endsAt: new Date(+now + exam.durationMin * 60_000) }
+        : action === 'start' ? { status: 'running' as const, startedAt: now, endsAt: new Date(+now + exam.durationMin * 60_000), invited }
         : { status: 'ended' as const, endsAt: now };
       // Syarat status ikut di UPDATE: klik ganda tidak memulai ulang hitungan waktu.
       const changed = await db.update(exams).set(set)
         .where(and(eq(exams.id, exam.id), inArray(exams.status, [...from]))).returning({ id: exams.id });
-      if (!changed.length || statusOf(exam) === 'ended') fail(409, 'Status sesi sudah berubah. Muat ulang halaman.');
+      if (!changed.length) fail(409, 'Status sesi sudah berubah. Muat ulang halaman.');
       return c.json({ ok: true });
     });
   }
@@ -197,14 +204,15 @@ export function examRoutes(db: Db, config: Config) {
     const className = c.req.query('class');
     const questions = await db.select().from(examQuestions).where(eq(examQuestions.examId, exam.id))
       .orderBy(asc(examQuestions.topic), asc(examQuestions.id));
-    const invited = await db.select({ className: classes.name }).from(students)
+    // Sesi lama (sebelum daftar disimpan) memakai daftar kelas saat ini.
+    const invited = exam.invited ?? await db.select({ id: students.id, className: classes.name }).from(students)
       .innerJoin(classes, eq(classes.id, students.classId))
       .innerJoin(examClasses, and(eq(examClasses.classId, students.classId), eq(examClasses.examId, exam.id)));
     const shown = className ? all.filter((p) => p.className === className) : all;
     const report = buildReport(questions, shown, kkm);
     // Yang tidak pernah masuk juga tidak mengerjakan.
-    const inClass = invited.filter((s) => !className || s.className === className).length;
-    report.summary.absent += Math.max(0, inClass - shown.length);
+    const joined = new Set(all.map((p) => p.studentId));
+    report.summary.absent += invited.filter((s) => !joined.has(s.id) && (!className || s.className === className)).length;
     return c.json({
       name: exam.name, bankName: exam.bankName, date: exam.startedAt, kkm,
       classNames: [...new Set([...all, ...invited].map((p) => p.className))].sort(),
@@ -313,7 +321,8 @@ export function examRoutes(db: Db, config: Config) {
       : fail(400, 'Data kejadian tidak valid.');
     const now = Date.now();
     // Perangkat mengirim "berapa lama yang lalu", sehingga jam HP yang salah tidak berpengaruh.
-    const incoming = list.map(({ id: key, ago, seconds }) => {
+    const incoming = list.map((item) => {
+      const { id: key, ago, seconds } = item ?? {};
       const ok = typeof key === 'string' && key.length > 0 && key.length <= 40
         && Number.isFinite(ago) && (ago as number) >= 0 && Number.isFinite(seconds) && (seconds as number) >= 0;
       if (!ok) fail(400, 'Data kejadian tidak valid.');
@@ -355,7 +364,7 @@ export function examRoutes(db: Db, config: Config) {
       const inPaper = new Set(p.paper.map((x) => x.q));
       const answers = { ...p.answers };
       for (const item of list) {
-        const { q, c: choice, rev } = item as { q: number; c: number | null; rev: number };
+        const { q, c: choice, rev } = (item ?? {}) as { q: number; c: number | null; rev: number };
         const validChoice = choice === null || (Number.isInteger(choice) && choice >= 0 && choice <= 3);
         if (!inPaper.has(q) || !validChoice || !Number.isInteger(rev) || rev < 1) fail(400, 'Data jawaban tidak valid.');
         if (rev > (answers[q]?.rev ?? 0)) answers[q] = { c: choice, doubt: item.doubt === true, rev };

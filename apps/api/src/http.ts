@@ -13,9 +13,17 @@ export function fail(status: 400 | 401 | 403 | 404 | 409 | 413 | 423 | 429, mess
   throw new HTTPException(status, { message });
 }
 
+// Postgres menolak karakter nol dan surrogate yatim; bereskan sekali di pintu masuk.
+function clean(_key: string, value: unknown) {
+  if (typeof value !== 'string') return value;
+  if (value.includes('\u0000')) throw new Error('karakter tidak valid');
+  return value.toWellFormed();
+}
+
 /** Body harus JSON berbentuk objek. Mewajibkan JSON juga mencegah form lintas situs. */
 export async function body(c: Context): Promise<Record<string, unknown>> {
-  const json = c.req.header('content-type')?.startsWith('application/json') ? await c.req.json().catch(() => null) : null;
+  const json = c.req.header('content-type')?.startsWith('application/json')
+    ? await c.req.text().then((t) => JSON.parse(t, clean)).catch(() => null) : null;
   if (!json || typeof json !== 'object' || Array.isArray(json)) fail(400, 'Data tidak valid.');
   return json as Record<string, unknown>;
 }
