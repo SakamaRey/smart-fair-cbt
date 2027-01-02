@@ -22,7 +22,8 @@ self.addEventListener('fetch', (event) => {
   const { origin, pathname } = new URL(request.url);
   if (request.method !== 'GET' || origin !== self.location.origin || pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(() => caches.match(url('./'))));
+    // Wi-Fi yang macet tidak pernah "gagal", jadi diberi batas waktu.
+    event.respondWith(fetch(request, { signal: AbortSignal.timeout(4000) }).catch(() => caches.match(url('./'))));
   } else {
     event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request)));
   }

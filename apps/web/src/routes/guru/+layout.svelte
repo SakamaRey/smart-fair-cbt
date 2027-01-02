@@ -2,22 +2,35 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
-  import { api } from '#lib/api.ts';
+  import { api, ApiError } from '#lib/api.ts';
 
   let { children } = $props();
   let name = $state('');
+  let error = $state('');
   const pages: Record<string, string> = { Dashboard: '/guru', 'Sesi Ujian': '/guru/sesi', 'Bank Soal': '/guru/bank-soal', 'Kelas & Siswa': '/guru/kelas', Laporan: '/guru/laporan' };
   const menu = ['Dashboard', 'Bank Soal', 'Sesi Ujian', 'Kelas & Siswa', 'Laporan', 'Pengaturan'];
 
-  onMount(async () => {
-    const me = await api('GET', '/me').catch(() => null);
-    if (me?.role !== 'teacher') await goto('/');
-    else name = me.name;
-  });
+  async function check() {
+    error = '';
+    try {
+      const me = await api('GET', '/me');
+      if (me?.role !== 'teacher') await goto('/');
+      else name = me.name;
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) await goto('/');
+      else error = (e as Error).message;
+    }
+  }
+  onMount(check);
 
   async function logout() {
-    await api('POST', '/logout', {});
-    await goto('/');
+    error = '';
+    try {
+      await api('POST', '/logout', {});
+      await goto('/');
+    } catch (e) {
+      error = `Belum keluar. ${(e as Error).message}`;
+    }
   }
 </script>
 
@@ -37,8 +50,16 @@
       <div class="mt-4 text-sm md:mt-auto">
         <p class="font-semibold">{name}</p>
         <button class="text-slate-500 underline" onclick={logout}>Keluar</button>
+        {#if error}<p class="alert mt-2" role="alert">{error}</p>{/if}
       </div>
     </aside>
     <div class="min-w-0 flex-1 p-4 md:p-6">{@render children()}</div>
   </div>
+{:else if error}
+  <main class="flex min-h-dvh items-center justify-center p-4">
+    <div class="card w-full max-w-sm space-y-4 p-6">
+      <p class="alert" role="alert">{error}</p>
+      <button class="btn-primary w-full" onclick={check}>Coba Lagi</button>
+    </div>
+  </main>
 {/if}

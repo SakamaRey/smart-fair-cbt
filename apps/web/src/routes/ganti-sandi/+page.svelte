@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { api } from '#lib/api.ts';
+  import { api, ApiError } from '#lib/api.ts';
 
   let password = $state('');
   let confirm = $state('');
@@ -16,6 +16,7 @@
       await api('POST', '/student/change-password', { newPassword: password });
       await goto('/siswa');
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) await goto('/');
       error = (err as Error).message;
     } finally {
       busy = false;

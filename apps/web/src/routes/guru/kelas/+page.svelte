@@ -36,6 +36,7 @@
       notice ||= done;
     } catch (e) {
       error = (e as Error).message;
+      await load().catch(() => {}); // server mungkin sudah menyimpan walau jawabannya tidak sampai
     } finally {
       busy = false;
     }
@@ -71,7 +72,7 @@
       const [nis, name, className] = ['nis', 'nama', 'kelas'].map(col);
       if (nis < 0 || name < 0 || className < 0) throw new Error('Baris pertama harus berisi judul kolom: NIS, Nama, Kelas.');
       const rows = data.map((r) => ({ nis: r[nis] ?? '', /* sengaja mentah: sel angka ditolak server */ name: String(r[name] ?? ''), className: String(r[className] ?? '') }));
-      const res = await api('POST', '/teacher/students/import', { rows });
+      const res = await api('POST', '/teacher/students/import', { rows }, 180_000);
       notice = `${res.imported} siswa diimpor, ${res.errors.length} baris ditolak.`;
       importErrors = res.errors;
     });

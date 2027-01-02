@@ -306,7 +306,7 @@ export function examRoutes(db: Db, config: Config) {
       await db.update(examParticipants).set({ lastSeenAt: new Date(), device: deviceName(c.req.header('user-agent')) })
         .where(eq(examParticipants.id, participant.id));
     return c.json({
-      paperId, status, serverNow: new Date(), endsAt: exam.endsAt, submitted, answers: participant.answers,
+      paperId, status, cancelled: status === 'ended' && !exam.startedAt, serverNow: new Date(), endsAt: exam.endsAt, submitted, answers: participant.answers,
       key: status === 'running' ? exam.packageKey : undefined,
       graceSec: exam.graceSec, warnedAt: participant.warnedAt,
       score: submitted && exam.showScore ? grade(participant, await keysOf(db, exam.id)) : undefined,

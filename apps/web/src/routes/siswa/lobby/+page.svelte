@@ -8,13 +8,14 @@
   import Exam from '#lib/Exam.svelte';
   import { watchFocus } from '#lib/focus.ts';
   import FocusWarning from '#lib/FocusWarning.svelte';
-  import { open, packages, type Saved } from '#lib/offline.ts';
+  import { open, packages, save, type Saved } from '#lib/offline.ts';
   import { lastStudent } from '#lib/pending.ts';
 
   const examId = Number(page.url.searchParams.get('sesi'));
   let saved = $state<Saved>();
   let online = $state(true);
   let ended = $state(false);
+  let cancelled = $state(false);
   let blocked = $state('');
   let error = $state('');
   let questions = $state.raw<Question[]>([]);
@@ -121,7 +122,7 @@
     if (destroyed) return;
     try {
       saved!.seen = now = time.now();
-      await packages.put($state.snapshot(saved!));
+      await save(saved!, () => $state.snapshot(saved!) as Saved);
       stored = true;
     } catch {
       stored = false; // penyimpanan penuh atau diblokir; dicoba lagi pada putaran berikutnya
@@ -145,6 +146,7 @@
       online = true;
       error = '';
       ended = res.status === 'ended';
+      cancelled = res.cancelled;
       graceSec = res.graceSec;
       warnedAt = res.warnedAt;
       const s = saved!;
@@ -232,7 +234,7 @@
   async function submit() {
     const s = saved!;
     // Ditulis ke perangkat dulu, baru layar berubah: muat ulang sesudahnya tidak membuka jawaban lagi.
-    await packages.put({ ...$state.snapshot(s), submitting: true, auto: false }).catch(() => (stored = false));
+    await save(s, () => ({ ...($state.snapshot(s) as Saved), submitting: true, auto: false })).catch(() => (stored = false));
     s.submitting = true;
     s.auto = false;
     await push();
@@ -306,6 +308,10 @@
       <p class="alert" role="status">Jawaban tersimpan di perangkat dan akan terkirim otomatis. Jangan tutup halaman ini.
         {online ? '' : 'Dekati sumber Wi-Fi.'}</p>
       {#if sendError}<p class="alert" role="alert">{sendError}</p>{/if}
+    {:else if cancelled}
+      <h1 class="text-xl font-bold">Sesi Dibatalkan</h1>
+      <p class="text-sm text-slate-600">Pengawas membatalkan sesi ini.</p>
+      <a class="btn-primary w-full" href="/siswa">Kembali</a>
     {:else if timeUp}
       <h1 class="text-xl font-bold">Waktu Ujian Habis</h1>
       <p class="text-sm text-slate-600">Sesi ini sudah selesai.</p>

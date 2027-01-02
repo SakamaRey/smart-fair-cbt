@@ -11,3 +11,8 @@
 
 <!-- Hanya keluaran KaTeX yang dipasang sebagai HTML; teks biasa selalu di-escape Svelte. -->
 <span class="whitespace-pre-wrap break-words">{#each parts as part, i}{#if i % 2}{@html katex.renderToString(part, { throwOnError: false })}{:else}{part}{/if}{/each}</span>
+
+<style>
+  /* Rumus panjang digeser di tempatnya, tidak melebarkan seluruh halaman HP. */
+  span :global(.katex) { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: middle; }
+</style>
